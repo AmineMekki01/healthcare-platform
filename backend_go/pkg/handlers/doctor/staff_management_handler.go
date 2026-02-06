@@ -141,6 +141,28 @@ func (h *DoctorHandler) ListHiringProposals(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"proposals": proposals})
 }
 
+func (h *DoctorHandler) WithdrawHiringProposal(c *gin.Context) {
+	doctorID := c.GetString("userId")
+	if doctorID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
+	proposalID := c.Param("proposalId")
+	if proposalID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "proposalId is required"})
+		return
+	}
+
+	proposal, err := h.doctorService.WithdrawHiringProposal(doctorID, proposalID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Hiring proposal withdrawn", "proposal": proposal})
+}
+
 func (h *DoctorHandler) DismissReceptionist(c *gin.Context) {
 	receptionistID := c.Param("receptionistId")
 	doctorID := c.GetString("userId")

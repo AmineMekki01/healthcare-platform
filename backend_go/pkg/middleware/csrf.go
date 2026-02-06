@@ -16,6 +16,11 @@ func CSRFMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		if authHeader := strings.TrimSpace(c.GetHeader("Authorization")); authHeader != "" {
+			c.Next()
+			return
+		}
+
 		csrfHeader := c.GetHeader("X-CSRF-Token")
 		csrfCookie, err := c.Cookie("csrf_token")
 		if err != nil || csrfHeader == "" || csrfCookie == "" || csrfHeader != csrfCookie {

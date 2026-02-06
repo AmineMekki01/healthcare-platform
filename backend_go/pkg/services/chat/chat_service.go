@@ -3,11 +3,11 @@ package chat
 import (
 	"context"
 	"fmt"
-	"io"
 	"log"
 	"mime/multipart"
 	"os"
-	"path/filepath"
+	"path"
+	"strings"
 	"time"
 
 	"healthcare_backend/pkg/config"
@@ -168,51 +168,18 @@ func (s *ChatService) storeMessage(conn *pgxpool.Conn, senderID, chatID, content
 }
 
 func (s *ChatService) UploadImage(file multipart.File, header *multipart.FileHeader) (string, string, error) {
-	awsRegion := os.Getenv("AWS_REGION")
-	bucket := os.Getenv("S3_BUCKET_NAME")
+	key := fmt.Sprintf("images/%d_%s", time.Now().Unix(), header.Filename)
 
-	if awsRegion != "" && bucket != "" {
-		key := fmt.Sprintf("images/%d_%s", time.Now().Unix(), header.Filename)
-
-		if err := utils.UploadToS3(file, header, key); err != nil {
-			return "", "", fmt.Errorf("failed to upload to S3: %v", err)
-		}
-
-		presignedURL, err := utils.GeneratePresignedObjectURL(key)
-		if err != nil {
-			return "", "", fmt.Errorf("failed to generate presigned URL: %v", err)
-		}
-
-		return presignedURL, key, nil
+	if err := utils.UploadToS3(file, header, key); err != nil {
+		return "", "", fmt.Errorf("failed to upload to S3: %v", err)
 	}
 
-	uploadDir := filepath.Join("uploads", "chat")
-	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
-		return "", "", fmt.Errorf("failed to prepare upload directory: %v", err)
-	}
-
-	filename := fmt.Sprintf("%d_%s", time.Now().Unix(), header.Filename)
-	dstPath := filepath.Join(uploadDir, filename)
-	dst, err := os.Create(dstPath)
+	presignedURL, err := utils.GeneratePresignedObjectURL(key)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to create destination file: %v", err)
-	}
-	defer dst.Close()
-
-	if seeker, ok := file.(interface {
-		Seek(offset int64, whence int) (int64, error)
-	}); ok {
-		_, _ = seeker.Seek(0, 0)
+		return "", "", fmt.Errorf("failed to generate presigned URL: %v", err)
 	}
 
-	if _, err := io.Copy(dst, file); err != nil {
-		return "", "", fmt.Errorf("failed to write file: %v", err)
-	}
-
-	baseURL := fmt.Sprintf("http://localhost:%s", s.cfg.ServerPort)
-	publicURL := baseURL + "/uploads/chat/" + filename
-
-	return publicURL, "", nil
+	return presignedURL, key, nil
 }
 
 func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType string) ([]CombinedUser, error) {
@@ -339,14 +306,62 @@ func (s *ChatService) GetMessagesForChat(chatID string) ([]models.Message, error
 			presignedURL, err := utils.GeneratePresignedObjectURL(*msg.Key)
 			if err != nil {
 				log.Printf("Warning: failed to generate presigned URL for key %s: %v", *msg.Key, err)
-				log.Printf("Failed to generate presigned URL for key %s: %v", *msg.Key, err)
 			} else {
 				msg.Content = &presignedURL
 			}
+		} else if msg.Content != nil && strings.Contains(*msg.Content, "/uploads/") {
+			s.migrateLocalImage(&msg)
 		}
 		messages = append(messages, msg)
 	}
 	return messages, nil
+}
+
+func (s *ChatService) migrateLocalImage(msg *models.Message) {
+	content := *msg.Content
+	idx := strings.Index(content, "/uploads/")
+	if idx < 0 {
+		return
+	}
+	localRel := "." + content[idx:]
+
+	file, err := os.Open(localRel)
+	if err != nil {
+		log.Printf("Local image not found for migration: %s", localRel)
+		empty := ""
+		msg.Content = &empty
+		return
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		log.Printf("Cannot stat local image %s: %v", localRel, err)
+		return
+	}
+
+	key := fmt.Sprintf("images/migrated/%s", path.Base(localRel))
+	header := &multipart.FileHeader{
+		Filename: path.Base(localRel),
+		Size:     info.Size(),
+	}
+
+	if err := utils.UploadToS3(file, header, key); err != nil {
+		log.Printf("Failed to migrate local image to S3: %v", err)
+		return
+	}
+
+	_, _ = s.db.Exec(context.Background(),
+		"UPDATE messages SET key = $1 WHERE id = $2", key, msg.ID)
+
+	presignedURL, err := utils.GeneratePresignedObjectURL(key)
+	if err != nil {
+		log.Printf("Failed to generate presigned URL after migration: %v", err)
+		return
+	}
+	msg.Content = &presignedURL
+	msg.Key = &key
+	log.Printf("Migrated local image to S3: %s -> %s", localRel, key)
 }
 
 func (s *ChatService) FindOrCreateChatWithUser(currentUserID, selectedUserID, currentUserType, selectedUserType string) ([]models.Chat, error) {

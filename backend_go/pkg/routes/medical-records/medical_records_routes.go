@@ -22,6 +22,7 @@ func SetupMedicalRecordsRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *c
 	records.PATCH("/rename-item", handler.RenameFileOrFolder)
 	records.POST("/upload-file", handler.UploadFile)
 	records.GET("/download-file/:fileId", handler.DownloadFile)
+	records.GET("/download-url/:fileId", handler.GetDownloadURL)
 	records.POST("/download-multiple-files", handler.DownloadMultipleFiles)
 	records.GET("/items/:itemId/history", handler.GetFileHistory)
 
@@ -29,6 +30,10 @@ func SetupMedicalRecordsRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *c
 	records.GET("/medical-records/all-users", clinicalHandler.GetAllUsers)
 	records.POST("/medical-records/upload-clinical", clinicalHandler.UploadAndShareClinicalDocument)
 	records.GET("/medical-records/categories", clinicalHandler.GetCategoriesForRole)
+	records.GET("/medical-records/consent/eligible-doctors", clinicalHandler.GetEligibleDoctorsForConsent)
+	records.GET("/medical-records/consent/my", clinicalHandler.GetMyConsents)
+	records.POST("/medical-records/consent/grant", clinicalHandler.GrantConsent)
+	records.POST("/medical-records/consent/revoke", clinicalHandler.RevokeConsent)
 
 	records.GET("/share/doctors", shareHandler.ListDoctors)
 	records.POST("/share/items", shareHandler.ShareItems)

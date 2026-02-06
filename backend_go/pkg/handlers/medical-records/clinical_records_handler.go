@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/models"
@@ -30,22 +32,75 @@ func NewClinicalRecordsHandler(db *pgxpool.Pool, cfg *config.Config) *ClinicalRe
 }
 
 func (h *ClinicalRecordsHandler) GetMedicalRecordsByCategory(c *gin.Context) {
-	userID := c.Query("user_id")
-	userType := c.Query("user_type")
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	category := c.Query("category")
-	patientID := c.Query("patient_id")
+	requestedPatientID := c.Query("patient_id")
 
-	if userID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "User ID is required"})
-		return
+	targetPatientID := callerUserID
+	if callerUserType == "doctor" {
+		if requestedPatientID != "" && requestedPatientID != callerUserID {
+			var hasRelationship bool
+			err := h.db.QueryRow(
+				context.Background(),
+				`SELECT EXISTS(
+					SELECT 1
+					FROM appointments
+					WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+				)`,
+				callerUserID,
+				requestedPatientID,
+			).Scan(&hasRelationship)
+			if err != nil {
+				log.Printf("GetMedicalRecordsByCategory: failed to validate doctor-patient relationship: %v", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate doctor-patient relationship"})
+				return
+			}
+			if !hasRelationship {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+				return
+			}
+
+			var hasConsent bool
+			err = h.db.QueryRow(
+				context.Background(),
+				`SELECT EXISTS(
+					SELECT 1
+					FROM medical_record_consents
+					WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL
+				)`,
+				requestedPatientID,
+				callerUserID,
+			).Scan(&hasConsent)
+			if err != nil {
+				log.Printf("GetMedicalRecordsByCategory: failed to validate consent: %v", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate consent"})
+				return
+			}
+			if !hasConsent {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
+				return
+			}
+
+			targetPatientID = requestedPatientID
+		}
+	} else {
+		if requestedPatientID != "" && requestedPatientID != callerUserID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+			return
+		}
 	}
 
-	if userType == "patient" && patientID != "" && patientID != userID {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Patients can only access their own medical records"})
-		return
-	}
-
-	records, err := h.medicalRecordsService.GetMedicalRecordsByCategory(userID, userType, category, patientID)
+	records, err := h.medicalRecordsService.GetMedicalRecordsByCategory(targetPatientID, callerUserType, category, targetPatientID)
 	if err != nil {
 		log.Printf("Error getting medical records by category: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -84,7 +139,7 @@ func (h *ClinicalRecordsHandler) GetAllUsers(c *gin.Context) {
 	effectiveDoctorID := callerUserID.(string)
 	if callerUserType == "receptionist" {
 		var assignedDoctorID sql.NullString
-		err := h.db.QueryRow(context.Background(), "SELECT assigned_doctor_id FROM receptionists WHERE receptionist_id = $1", effectiveDoctorID).Scan(&assignedDoctorID)
+		err := h.db.QueryRow(context.Background(), "SELECT assigned_doctor_id FROM receptionists WHERE receptionist_id = $1", callerUserID.(string)).Scan(&assignedDoctorID)
 		if err != nil {
 			log.Printf("GetAllUsers: failed to verify receptionist assignment: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify receptionist assignment"})
@@ -155,6 +210,8 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 	patientID := c.Request.FormValue("patient_id")
 	category := c.Request.FormValue("category")
 	folderName := c.Request.FormValue("folder_name")
+	bodyPart := strings.TrimSpace(c.Request.FormValue("body_part"))
+	studyDateStr := strings.TrimSpace(c.Request.FormValue("study_date"))
 
 	if patientID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Patient ID is required for clinical documents"})
@@ -164,6 +221,30 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 	if category == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Category is required for clinical documents"})
 		return
+	}
+
+	if bodyPart != "" {
+		bp := strings.ToUpper(bodyPart)
+		switch models.BodyPart(bp) {
+		case models.BodyPartHead, models.BodyPartNeck, models.BodyPartChest, models.BodyPartAbdomen, models.BodyPartPelvis,
+			models.BodyPartSpine, models.BodyPartArm, models.BodyPartHand, models.BodyPartLeg, models.BodyPartFoot,
+			models.BodyPartBrain, models.BodyPartHeart, models.BodyPartLungs, models.BodyPartKidney, models.BodyPartLiver,
+			models.BodyPartKnee, models.BodyPartShoulder, models.BodyPartHip, models.BodyPartAnkle, models.BodyPartWrist,
+			models.BodyPartFullBody, models.BodyPartOther:
+			fileInfo.BodyPart = &bp
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid body part"})
+			return
+		}
+	}
+
+	if studyDateStr != "" {
+		parsed, err := time.Parse("2006-01-02", studyDateStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid study date"})
+			return
+		}
+		fileInfo.StudyDate = &parsed
 	}
 
 	var hasRelationship bool
@@ -215,6 +296,16 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 	fileInfo.UserID = patientID
 	fileInfo.UserType = "patient"
 
+	var firstName, lastName string
+	if err := h.db.QueryRow(context.Background(), "SELECT first_name, last_name FROM doctor_info WHERE doctor_id = $1", effectiveDoctorID).Scan(&firstName, &lastName); err == nil {
+		doctorName := strings.TrimSpace(firstName + " " + lastName)
+		if doctorName != "" {
+			fileInfo.DoctorName = &doctorName
+		}
+	} else {
+		log.Printf("UploadAndShareClinicalDocument: failed to load doctor name: %v", err)
+	}
+
 	if err := h.medicalRecordsService.ShareDocumentToPatient(&fileInfo, file, folderName, handler.Size, handler.Header.Get("Content-Type")); err != nil {
 		log.Printf("Error uploading clinical document: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload clinical document"})
@@ -249,4 +340,237 @@ func (h *ClinicalRecordsHandler) GetCategoriesForRole(c *gin.Context) {
 		"categories": categories,
 		"userType":   userType,
 	})
+}
+
+func (h *ClinicalRecordsHandler) GetEligibleDoctorsForConsent(c *gin.Context) {
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType != "patient" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	limit := 100
+	offset := 0
+	if v := c.Query("limit"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil {
+			limit = parsed
+		}
+	}
+	if v := c.Query("offset"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil {
+			offset = parsed
+		}
+	}
+
+	rows, err := h.db.Query(
+		context.Background(),
+		`
+		SELECT DISTINCT
+			d.doctor_id as id,
+			d.first_name,
+			d.last_name,
+			d.email,
+			'doctor' as role
+		FROM doctor_info d
+		JOIN appointments a ON a.doctor_id = d.doctor_id
+		WHERE a.patient_id = $1 AND COALESCE(a.is_doctor_patient, false) = false
+		ORDER BY d.first_name, d.last_name
+		LIMIT $2 OFFSET $3
+		`,
+		callerUserID,
+		limit,
+		offset,
+	)
+	if err != nil {
+		log.Printf("GetEligibleDoctorsForConsent: query failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load doctors"})
+		return
+	}
+	defer rows.Close()
+
+	var users []models.User
+	for rows.Next() {
+		var user models.User
+		var firstName, lastName string
+		if err := rows.Scan(&user.ID, &firstName, &lastName, &user.Email, &user.Role); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load doctors"})
+			return
+		}
+		user.Name = strings.TrimSpace(firstName + " " + lastName)
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load doctors"})
+		return
+	}
+
+	c.JSON(http.StatusOK, users)
+}
+
+func (h *ClinicalRecordsHandler) GetMyConsents(c *gin.Context) {
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType != "patient" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	rows, err := h.db.Query(
+		context.Background(),
+		`
+		SELECT
+			c.doctor_id,
+			d.first_name,
+			d.last_name,
+			COALESCE(d.email, ''),
+			c.granted_at
+		FROM medical_record_consents c
+		JOIN doctor_info d ON d.doctor_id = c.doctor_id
+		WHERE c.patient_id = $1 AND c.revoked_at IS NULL
+		ORDER BY d.first_name, d.last_name
+		`,
+		callerUserID,
+	)
+	if err != nil {
+		log.Printf("GetMyConsents: query failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load consents"})
+		return
+	}
+	defer rows.Close()
+
+	type ConsentRow struct {
+		DoctorID  string `json:"doctorId"`
+		Doctor    string `json:"doctor"`
+		Email     string `json:"email"`
+		GrantedAt any    `json:"grantedAt"`
+	}
+	var out []ConsentRow
+	for rows.Next() {
+		var doctorID, firstName, lastName, email string
+		var grantedAt any
+		if err := rows.Scan(&doctorID, &firstName, &lastName, &email, &grantedAt); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load consents"})
+			return
+		}
+		out = append(out, ConsentRow{DoctorID: doctorID, Doctor: strings.TrimSpace(firstName + " " + lastName), Email: email, GrantedAt: grantedAt})
+	}
+	if err := rows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load consents"})
+		return
+	}
+
+	c.JSON(http.StatusOK, out)
+}
+
+func (h *ClinicalRecordsHandler) GrantConsent(c *gin.Context) {
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType != "patient" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	var req struct {
+		DoctorID string `json:"doctor_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	if strings.TrimSpace(req.DoctorID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Doctor ID is required"})
+		return
+	}
+
+	var hasRelationship bool
+	err := h.db.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM appointments
+			WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+		)`,
+		req.DoctorID,
+		callerUserID,
+	).Scan(&hasRelationship)
+	if err != nil {
+		log.Printf("GrantConsent: failed to validate relationship: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate relationship"})
+		return
+	}
+	if !hasRelationship {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	_, err = h.db.Exec(
+		context.Background(),
+		`
+		INSERT INTO medical_record_consents (patient_id, doctor_id, granted_at, revoked_at)
+		VALUES ($1, $2, NOW(), NULL)
+		ON CONFLICT (patient_id, doctor_id)
+		DO UPDATE SET revoked_at = NULL, granted_at = NOW()
+		`,
+		callerUserID,
+		req.DoctorID,
+	)
+	if err != nil {
+		log.Printf("GrantConsent: failed to upsert consent: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to grant consent"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *ClinicalRecordsHandler) RevokeConsent(c *gin.Context) {
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType != "patient" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	var req struct {
+		DoctorID string `json:"doctor_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	if strings.TrimSpace(req.DoctorID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Doctor ID is required"})
+		return
+	}
+
+	_, err := h.db.Exec(
+		context.Background(),
+		`UPDATE medical_record_consents SET revoked_at = NOW() WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL`,
+		callerUserID,
+		req.DoctorID,
+	)
+	if err != nil {
+		log.Printf("RevokeConsent: failed to revoke consent: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to revoke consent"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }

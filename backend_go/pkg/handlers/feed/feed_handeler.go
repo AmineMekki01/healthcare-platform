@@ -3,6 +3,8 @@ package feed
 import (
 	"log"
 	"net/http"
+	"path/filepath"
+	"strings"
 
 	"healthcare_backend/pkg/services/feed"
 
@@ -54,14 +56,98 @@ func (h *FeedHandler) CreateBlogPost(c *gin.Context) {
 		return
 	}
 
-	err := h.feedService.CreateBlogPost(req.Title, req.Content, userID.(string), req.Specialty, req.Keywords)
+	postID, err := h.feedService.CreateBlogPost(req.Title, req.Content, userID.(string), req.Specialty, req.Keywords)
 	if err != nil {
 		log.Println("Failed to create post : ", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create post"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Post created successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Post created successfully", "postId": postID.String()})
+}
+
+func (h *FeedHandler) UploadPostImage(c *gin.Context) {
+	postIDStr := c.Param("postID")
+
+	userIDStr, exists := c.Get("userId")
+	if !exists {
+		log.Println("User ID not found in context")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User authentication required"})
+		return
+	}
+
+	userType, exists := c.Get("userType")
+	if !exists {
+		log.Println("User type not found in context")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User type not found"})
+		return
+	}
+
+	if userType != "doctor" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only doctors can upload post images"})
+		return
+	}
+
+	postID, err := uuid.Parse(postIDStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid post ID"})
+		return
+	}
+
+	doctorID, err := uuid.Parse(userIDStr.(string))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+		return
+	}
+
+	file, header, err := c.Request.FormFile("image")
+	if err != nil {
+		file, header, err = c.Request.FormFile("file")
+		if err != nil {
+			log.Printf("Error getting file from request: %v", err)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to get image from request"})
+			return
+		}
+	}
+	defer file.Close()
+
+	contentType := strings.ToLower(header.Header.Get("Content-Type"))
+	if contentType == "" {
+		contentType = strings.ToLower(filepath.Ext(header.Filename))
+	}
+	if contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/jpg" && contentType != ".jpg" && contentType != ".jpeg" && contentType != ".png" {
+		log.Println("Invalid image type:", contentType)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Only JPEG and PNG images are allowed"})
+		return
+	}
+
+	if header.Size > 5*1024*1024 {
+		log.Println("File size exceeds 5MB limit")
+		c.JSON(http.StatusBadRequest, gin.H{"error": "File size exceeds 5MB limit"})
+		return
+	}
+
+	imageURL, key, err := h.feedService.UploadPostImage(postID, doctorID, file, header)
+	if err != nil {
+		if err == feed.ErrPostNotFound {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Post not found"})
+			return
+		}
+		if err == feed.ErrForbidden {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+			return
+		}
+		log.Printf("Error uploading post image: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload image"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"image_url":     imageURL,
+		"presigned_url": imageURL,
+		"key":           key,
+		"s3_key":        key,
+	})
 }
 
 func (h *FeedHandler) LikePost(c *gin.Context) {

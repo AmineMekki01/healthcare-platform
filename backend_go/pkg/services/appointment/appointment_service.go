@@ -23,9 +23,34 @@ func (s *AppointmentService) casablancaLocation() *time.Location {
 	return loc
 }
 
+func (s *AppointmentService) normalizeReservationTimesToMorocco(r *models.Reservation) {
+	if r == nil {
+		return
+	}
+	loc := s.casablancaLocation()
+	r.AppointmentStart = r.AppointmentStart.In(loc)
+	r.AppointmentEnd = r.AppointmentEnd.In(loc)
+	if r.CancellationTimestamp != nil {
+		ts := r.CancellationTimestamp.In(loc)
+		r.CancellationTimestamp = &ts
+	}
+}
+
 type AppointmentService struct {
 	db  *pgxpool.Pool
 	cfg *config.Config
+}
+
+func (s *AppointmentService) GetAssignedDoctorIDForReceptionist(receptionistID string) (string, error) {
+	var assignedDoctorID string
+	err := s.db.QueryRow(context.Background(),
+		"SELECT COALESCE(assigned_doctor_id::text, '') FROM receptionists WHERE receptionist_id = $1",
+		receptionistID,
+	).Scan(&assignedDoctorID)
+	if err != nil {
+		return "", err
+	}
+	return assignedDoctorID, nil
 }
 
 type resolvedReferralDoctor struct {
@@ -162,17 +187,32 @@ func (s *AppointmentService) GetAvailabilities(doctorId, day, currentTime string
 	}
 
 	const customDateFormat = "2006-01-02"
-	dayStart, err := time.Parse(customDateFormat, day)
+	loc := s.casablancaLocation()
+	dayStart, err := time.ParseInLocation(customDateFormat, day, loc)
 	if err != nil {
 		log.Println("Invalid day format:", err)
 		return nil, fmt.Errorf("invalid day format")
 	}
+	dayStart = time.Date(dayStart.Year(), dayStart.Month(), dayStart.Day(), 0, 0, 0, 0, loc)
 
 	dayEnd := dayStart.AddDate(0, 0, 1)
 
+	var currentTimeValue interface{} = currentTime
+	if parsed, err := time.Parse(time.RFC3339Nano, currentTime); err == nil {
+		currentTimeValue = parsed.In(loc)
+	} else if parsed, err := time.Parse(time.RFC3339, currentTime); err == nil {
+		currentTimeValue = parsed.In(loc)
+	} else if parsed, err := time.ParseInLocation("2006-01-02 15:04:05", currentTime, loc); err == nil {
+		currentTimeValue = parsed
+	} else if parsed, err := time.ParseInLocation("2006-01-02 15:04", currentTime, loc); err == nil {
+		currentTimeValue = parsed
+	} else {
+		return nil, fmt.Errorf("invalid currentTime format")
+	}
+
 	rows, err := s.db.Query(context.Background(),
 		"SELECT availability_id, availability_start, availability_end, doctor_id, weekday, slot_duration FROM availabilities WHERE doctor_id = $1 AND availability_start >= $2 AND availability_end < $3 AND availability_start >= $4",
-		doctorId, dayStart, dayEnd, currentTime)
+		doctorId, dayStart, dayEnd, currentTimeValue)
 	if err != nil {
 		log.Println("Query Error:", err)
 		return nil, fmt.Errorf("database error: %v", err)
@@ -576,11 +616,12 @@ func (s *AppointmentService) GetReservationsWithViewAs(userID, userType, timezon
 			reservations = append(doctorReservations, patientReservations...)
 		}
 	}
-
+	log.Println("Reservations:", reservations)
 	return reservations, nil
 }
 
 func (s *AppointmentService) getReceptionistReservationsAsPatient(userID, timezone string) []models.Reservation {
+	_ = timezone
 	query := `
 		SELECT 
 			appointments.appointment_id,
@@ -653,14 +694,7 @@ func (s *AppointmentService) getReceptionistReservationsAsPatient(userID, timezo
 			log.Println("Row Scan Error:", err)
 			continue
 		}
-
-		if timezone != "UTC" {
-			location, err := time.LoadLocation(timezone)
-			if err == nil {
-				r.AppointmentStart = r.AppointmentStart.In(location)
-				r.AppointmentEnd = r.AppointmentEnd.In(location)
-			}
-		}
+		s.normalizeReservationTimesToMorocco(&r)
 
 		reservations = append(reservations, r)
 	}
@@ -668,6 +702,7 @@ func (s *AppointmentService) getReceptionistReservationsAsPatient(userID, timezo
 }
 
 func (s *AppointmentService) getReceptionistReservationsAsReceptionist(receptionistID, timezone string) []models.Reservation {
+	_ = timezone
 	var assignedDoctorID string
 	err := s.db.QueryRow(context.Background(),
 		"SELECT COALESCE(assigned_doctor_id::text, '') FROM receptionists WHERE receptionist_id = $1",
@@ -761,14 +796,7 @@ func (s *AppointmentService) getReceptionistReservationsAsReceptionist(reception
 			log.Println("Row Scan Error:", err)
 			continue
 		}
-
-		if timezone != "UTC" {
-			location, err := time.LoadLocation(timezone)
-			if err == nil {
-				r.AppointmentStart = r.AppointmentStart.In(location)
-				r.AppointmentEnd = r.AppointmentEnd.In(location)
-			}
-		}
+		s.normalizeReservationTimesToMorocco(&r)
 
 		reservations = append(reservations, r)
 	}
@@ -776,6 +804,7 @@ func (s *AppointmentService) getReceptionistReservationsAsReceptionist(reception
 }
 
 func (s *AppointmentService) getPatientReservations(userID, timezone string) []models.Reservation {
+	_ = timezone
 	query := `
 		SELECT 
 			appointments.appointment_id,
@@ -848,14 +877,7 @@ func (s *AppointmentService) getPatientReservations(userID, timezone string) []m
 			log.Println("Row Scan Error:", err)
 			continue
 		}
-
-		if timezone != "UTC" {
-			location, err := time.LoadLocation(timezone)
-			if err == nil {
-				r.AppointmentStart = r.AppointmentStart.In(location)
-				r.AppointmentEnd = r.AppointmentEnd.In(location)
-			}
-		}
+		s.normalizeReservationTimesToMorocco(&r)
 
 		reservations = append(reservations, r)
 	}
@@ -863,6 +885,7 @@ func (s *AppointmentService) getPatientReservations(userID, timezone string) []m
 }
 
 func (s *AppointmentService) getDoctorReservationsAsDoctor(userID, timezone string) []models.Reservation {
+	_ = timezone
 	query := `
 		SELECT 
 			appointments.appointment_id,
@@ -943,14 +966,7 @@ func (s *AppointmentService) getDoctorReservationsAsDoctor(userID, timezone stri
 			log.Println("Row Scan Error:", err)
 			continue
 		}
-
-		if timezone != "UTC" {
-			location, err := time.LoadLocation(timezone)
-			if err == nil {
-				r.AppointmentStart = r.AppointmentStart.In(location)
-				r.AppointmentEnd = r.AppointmentEnd.In(location)
-			}
-		}
+		s.normalizeReservationTimesToMorocco(&r)
 
 		reservations = append(reservations, r)
 	}
@@ -958,6 +974,7 @@ func (s *AppointmentService) getDoctorReservationsAsDoctor(userID, timezone stri
 }
 
 func (s *AppointmentService) getDoctorReservationsAsPatient(userID, timezone string) []models.Reservation {
+	_ = timezone
 	query := `
 		SELECT 
 			appointments.appointment_id,
@@ -1027,14 +1044,7 @@ func (s *AppointmentService) getDoctorReservationsAsPatient(userID, timezone str
 			log.Println("Row Scan Error:", err)
 			continue
 		}
-
-		if timezone != "UTC" {
-			location, err := time.LoadLocation(timezone)
-			if err == nil {
-				r.AppointmentStart = r.AppointmentStart.In(location)
-				r.AppointmentEnd = r.AppointmentEnd.In(location)
-			}
-		}
+		s.normalizeReservationTimesToMorocco(&r)
 
 		reservations = append(reservations, r)
 	}
@@ -1080,8 +1090,6 @@ func (s *AppointmentService) GetAppointmentByID(appointmentID string) (*models.R
 			apt.appointment_id,
 			apt.appointment_start,
 			apt.appointment_end,
-			apt.doctor_id::text,
-			apt.patient_id::text,
 			di.first_name as doctor_first_name,
 			COALESCE(di.first_name_ar, '') as doctor_first_name_ar,
 			di.last_name as doctor_last_name,
@@ -1091,6 +1099,21 @@ func (s *AppointmentService) GetAppointmentByID(appointmentID string) (*models.R
 			COALESCE(pi.first_name_ar, r.first_name_ar, dp.first_name_ar, '') as patient_first_name_ar,
 			COALESCE(pi.last_name, r.last_name, dp.last_name, '') as patient_last_name,
 			COALESCE(pi.last_name_ar, r.last_name_ar, dp.last_name_ar, '') as patient_last_name_ar,
+			CASE 
+				WHEN pi.age IS NOT NULL THEN pi.age
+				WHEN dp.age IS NOT NULL THEN dp.age
+				ELSE NULL
+			END AS age,
+			apt.title,
+			apt.notes,
+			apt.patient_id::text,
+			apt.doctor_id::text,
+			apt.is_doctor_patient,
+			apt.canceled,
+			apt.canceled_by,
+			apt.cancellation_reason,
+			apt.cancellation_timestamp,
+			mr.report_id,
 			CASE WHEN mr.report_id IS NOT NULL THEN true ELSE false END AS report_exists
 		FROM 
 			appointments apt
@@ -1112,8 +1135,6 @@ func (s *AppointmentService) GetAppointmentByID(appointmentID string) (*models.R
 		&appointment.AppointmentID,
 		&appointment.AppointmentStart,
 		&appointment.AppointmentEnd,
-		&appointment.DoctorID,
-		&appointment.PatientID,
 		&appointment.DoctorFirstName,
 		&appointment.DoctorFirstNameAr,
 		&appointment.DoctorLastName,
@@ -1123,12 +1144,25 @@ func (s *AppointmentService) GetAppointmentByID(appointmentID string) (*models.R
 		&appointment.PatientFirstNameAr,
 		&appointment.PatientLastName,
 		&appointment.PatientLastNameAr,
+		&appointment.Age,
+		&appointment.Title,
+		&appointment.Notes,
+		&appointment.PatientID,
+		&appointment.DoctorID,
+		&appointment.IsDoctorPatient,
+		&appointment.Canceled,
+		&appointment.CanceledBy,
+		&appointment.CancellationReason,
+		&appointment.CancellationTimestamp,
+		&appointment.ReportID,
 		&appointment.ReportExists,
 	)
 	if err != nil {
 		log.Println("Query Error:", err)
 		return nil, fmt.Errorf("appointment not found")
 	}
+
+	s.normalizeReservationTimesToMorocco(&appointment)
 
 	return &appointment, nil
 }

@@ -21,6 +21,8 @@ func SetupFeedRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *config.Conf
 		{
 			posts.POST("", handler.CreateBlogPost)
 
+			posts.POST("/:postID/image", handler.UploadPostImage)
+
 			posts.GET("/:postID", handler.GetPostByID)
 
 			posts.PUT("/:postID", handler.EditDoctorPost)

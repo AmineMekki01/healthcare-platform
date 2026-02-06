@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  display: block;
+  background: #ffffff;
+}
+
+#root,
+#__next,
+#app {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+#root > * {
+  width: 100%;
+  max-width: none;
+}
+
+#root > * > * {
+  width: 100%;
+  max-width: none;
+}

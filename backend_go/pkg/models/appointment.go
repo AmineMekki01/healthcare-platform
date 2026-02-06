@@ -38,6 +38,7 @@ type Reservation struct {
 	CanceledBy            *string    `json:"canceledBy"`
 	CancellationReason    *string    `json:"cancellationReason"`
 	CancellationTimestamp *time.Time `json:"cancellationTimestamp"`
+	ReportID              *uuid.UUID `json:"reportId,omitempty"`
 	ReportExists          bool       `json:"reportExists"`
 }
 

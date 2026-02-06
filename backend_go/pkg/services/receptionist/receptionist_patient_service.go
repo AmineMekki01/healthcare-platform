@@ -243,7 +243,10 @@ func (s *ReceptionistPatientService) GetPatientDetailedInfo(receptionistID, pati
 
 	patientQuery := `
 		SELECT 
-			patient_id, username, first_name, last_name, email, phone_number, 
+			patient_id, username,
+			first_name, COALESCE(first_name_ar, ''),
+			last_name, COALESCE(last_name_ar, ''),
+			email, phone_number, 
 			age, sex, birth_date, street_address, city_name, state_name, 
 			zip_code, country_name, bio, location, profile_photo_url,
 			created_at, updated_at
@@ -259,7 +262,9 @@ func (s *ReceptionistPatientService) GetPatientDetailedInfo(receptionistID, pati
 		&patient.PatientID,
 		&patient.Username,
 		&patient.FirstName,
+		&patient.FirstNameAr,
 		&patient.LastName,
+		&patient.LastNameAr,
 		&patient.Email,
 		&phoneNumber,
 		&age,
@@ -412,6 +417,13 @@ func (s *ReceptionistPatientService) GetPatientDetailedInfo(receptionistID, pati
 func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req models.CreatePatientRequest) (*models.PatientDetailedInfo, error) {
 	ctx := context.Background()
 
+	nullIfEmpty := func(v string) interface{} {
+		if strings.TrimSpace(v) == "" {
+			return nil
+		}
+		return strings.TrimSpace(v)
+	}
+
 	var emailExists bool
 	err := s.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM patient_info WHERE email = $1)", req.Email).Scan(&emailExists)
 	if err != nil {
@@ -443,14 +455,14 @@ func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req mo
 
 	insertQuery := `
 		INSERT INTO patient_info 
-		(patient_id, username, first_name, last_name, email, hashed_password, salt, 
+		(patient_id, username, first_name, first_name_ar, last_name, last_name_ar, email, hashed_password, salt, 
 		 phone_number, age, sex, birth_date, street_address, city_name, state_name, 
 		 zip_code, country_name, bio, location, profile_photo_url, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`
 
 	now := time.Now()
 	_, err = tx.Exec(ctx, insertQuery,
-		patientID, req.Username, req.FirstName, req.LastName, req.Email,
+		patientID, req.Username, req.FirstName, nullIfEmpty(req.FirstNameAr), req.LastName, nullIfEmpty(req.LastNameAr), req.Email,
 		string(hashedPassword), salt, req.PhoneNumber, req.Age, req.Sex,
 		req.BirthDate, req.StreetAddress, req.CityName, req.StateName,
 		req.ZipCode, req.CountryName, req.Bio, req.Location, req.ProfilePictureURL,
@@ -469,7 +481,9 @@ func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req mo
 		PatientID:         patientID,
 		Username:          req.Username,
 		FirstName:         req.FirstName,
+		FirstNameAr:       req.FirstNameAr,
 		LastName:          req.LastName,
+		LastNameAr:        req.LastNameAr,
 		Email:             req.Email,
 		PhoneNumber:       stringPointer(req.PhoneNumber),
 		Age:               intPointer(req.Age),
@@ -505,16 +519,22 @@ func (s *ReceptionistPatientService) CreateAppointment(receptionistID string, re
 		return nil, fmt.Errorf("receptionist is not assigned to this doctor")
 	}
 
-	appointmentStart, err := time.Parse("2006-01-02T15:04:05Z", req.AppointmentStart)
+	appointmentStart, err := time.Parse(time.RFC3339Nano, req.AppointmentStart)
 	if err != nil {
-		log.Printf("CreateAppointment: invalid appointment start time: %v", err)
-		return nil, fmt.Errorf("invalid appointment start time: %v", err)
+		appointmentStart, err = time.Parse(time.RFC3339, req.AppointmentStart)
+		if err != nil {
+			log.Printf("CreateAppointment: invalid appointment start time: %v", err)
+			return nil, fmt.Errorf("invalid appointment start time: %v", err)
+		}
 	}
 
-	appointmentEnd, err := time.Parse("2006-01-02T15:04:05Z", req.AppointmentEnd)
+	appointmentEnd, err := time.Parse(time.RFC3339Nano, req.AppointmentEnd)
 	if err != nil {
-		log.Printf("CreateAppointment: invalid appointment end time: %v", err)
-		return nil, fmt.Errorf("invalid appointment end time: %v", err)
+		appointmentEnd, err = time.Parse(time.RFC3339, req.AppointmentEnd)
+		if err != nil {
+			log.Printf("CreateAppointment: invalid appointment end time: %v", err)
+			return nil, fmt.Errorf("invalid appointment end time: %v", err)
+		}
 	}
 
 	var conflictCount int
@@ -852,7 +872,7 @@ func (s *ReceptionistPatientService) CheckAppointmentConflict(receptionistID, do
 		return nil, fmt.Errorf("receptionist is not assigned to this doctor")
 	}
 
-	appointmentStart, err := time.Parse("2006-01-02T15:04:05Z", startTime)
+	appointmentStart, err := time.Parse(time.RFC3339Nano, startTime)
 	if err != nil {
 		appointmentStart, err = time.Parse(time.RFC3339, startTime)
 		if err != nil {
@@ -860,7 +880,7 @@ func (s *ReceptionistPatientService) CheckAppointmentConflict(receptionistID, do
 		}
 	}
 
-	appointmentEnd, err := time.Parse("2006-01-02T15:04:05Z", endTime)
+	appointmentEnd, err := time.Parse(time.RFC3339Nano, endTime)
 	if err != nil {
 		appointmentEnd, err = time.Parse(time.RFC3339, endTime)
 		if err != nil {

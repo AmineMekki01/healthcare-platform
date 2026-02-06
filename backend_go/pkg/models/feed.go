@@ -13,6 +13,8 @@ type BlogPost struct {
 	Content           string    `json:"content"`
 	Specialty         string    `json:"specialty"`
 	Keywords          []string  `json:"keywords"`
+	ImageKey          string    `json:"imageKey"`
+	ImageURL          string    `json:"imageUrl"`
 	CreatedAt         time.Time `json:"createdAt"`
 	UpdatedAt         time.Time `json:"updatedAt"`
 	DoctorName        string    `json:"doctorName"`

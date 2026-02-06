@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v4/pgxpool"
 )
 
-func SetupChatRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *config.Config, wsClients map[string]*utils.WSClient) {
-	handler := chatHandler.NewChatHandler(db, cfg, wsClients)
+func SetupChatRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *config.Config, wsManager *utils.WSClientManager) {
+	handler := chatHandler.NewChatHandler(db, cfg, wsManager)
 
 	chatRoutes := router.Group("/chats")
 	chatRoutes.GET("", handler.GetChatsForUser)

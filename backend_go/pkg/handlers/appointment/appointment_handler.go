@@ -375,7 +375,6 @@ func (h *AppointmentHandler) UpdateAppointmentStatus(c *gin.Context) {
 func (h *AppointmentHandler) GetReservations(c *gin.Context) {
 	userID := c.DefaultQuery("userId", "")
 	userType := c.DefaultQuery("userType", "")
-	timezone := c.DefaultQuery("timezone", "UTC")
 	viewAs := c.DefaultQuery("viewAs", "")
 
 	if userID == "" {
@@ -389,7 +388,7 @@ func (h *AppointmentHandler) GetReservations(c *gin.Context) {
 		return
 	}
 
-	reservations, err := h.appointmentService.GetReservationsWithViewAs(userID, userType, timezone, viewAs)
+	reservations, err := h.appointmentService.GetReservationsWithViewAs(userID, userType, "UTC", viewAs)
 	if err != nil {
 		log.Println("Error fetching reservations:", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -501,8 +500,35 @@ func (h *AppointmentHandler) GetReports(c *gin.Context) {
 	diagnosisName := c.DefaultQuery("diagnosisName", "")
 	referralDoctor := c.DefaultQuery("referralDoctor", "")
 
+	callerUserID := c.GetString("userId")
+	callerUserType := c.GetString("userType")
+	if callerUserID == "" || callerUserType == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+
 	if userID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "userId is required"})
+		return
+	}
+
+	if callerUserType == "doctor" {
+		if callerUserID != userID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
+			return
+		}
+	} else if callerUserType == "receptionist" {
+		assignedDoctorID, err := h.appointmentService.GetAssignedDoctorIDForReceptionist(callerUserID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify assignment"})
+			return
+		}
+		if assignedDoctorID == "" || assignedDoctorID != userID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
+			return
+		}
+	} else {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 		return
 	}
 
@@ -517,10 +543,37 @@ func (h *AppointmentHandler) GetReports(c *gin.Context) {
 
 func (h *AppointmentHandler) GetReport(c *gin.Context) {
 	reportID := c.Param("reportId")
+	callerUserID := c.GetString("userId")
+	callerUserType := c.GetString("userType")
+	if callerUserID == "" || callerUserType == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
 
 	report, err := h.appointmentService.GetReport(reportID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve report"})
+		return
+	}
+
+	doctorID := report.DoctorID.String()
+	if callerUserType == "doctor" {
+		if callerUserID != doctorID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
+			return
+		}
+	} else if callerUserType == "receptionist" {
+		assignedDoctorID, err := h.appointmentService.GetAssignedDoctorIDForReceptionist(callerUserID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify assignment"})
+			return
+		}
+		if assignedDoctorID == "" || assignedDoctorID != doctorID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
+			return
+		}
+	} else {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 		return
 	}
 

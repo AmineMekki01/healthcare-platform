@@ -242,7 +242,7 @@ func (s *DoctorService) LoginDoctor(email, password string) (*models.Doctor, str
 		&doctor.DoctorID, &doctor.Username, &doctor.FirstName, &doctor.FirstNameAr, &doctor.LastName, &doctor.LastNameAr, &doctor.Email, &hashedPassword, &salt, &doctor.ProfilePictureURL)
 
 	if err != nil {
-		log.Println("No user found with email: ", email)
+		log.Println("Doctor login failed: user not found")
 		return nil, "", "", fmt.Errorf("user not found")
 	}
 

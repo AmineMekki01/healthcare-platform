@@ -68,6 +68,8 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`,
 
+		`ALTER TABLE IF EXISTS appointments DROP CONSTRAINT IF EXISTS appointments_patient_id_fkey`,
+
 		`CREATE TABLE IF NOT EXISTS doctor_info (
 			doctor_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
 			username VARCHAR(50) UNIQUE NOT NULL,
@@ -224,15 +226,6 @@ func createTables(conn *pgxpool.Pool) error {
 		`CREATE INDEX IF NOT EXISTS idx_doctor_insurance_doctor_id ON doctor_insurance_providers(doctor_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_doctor_insurance_provider_id ON doctor_insurance_providers(provider_id)`,
 
-		`INSERT INTO insurance_providers (code, name, name_ar, name_fr)
-			VALUES
-				('cnops', 'CNOPS', 'CNOPS', 'CNOPS'),
-				('cnss', 'CNSS', 'CNSS', 'CNSS'),
-				('axa', 'AXA', 'AXA', 'AXA'),
-				('rma', 'RMA', 'RMA', 'RMA'),
-				('sanlam', 'Sanlam', 'Sanlam', 'Sanlam')
-			ON CONFLICT (code) DO NOTHING`,
-
 		`CREATE TABLE IF NOT EXISTS patient_info (
 			patient_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
 			username VARCHAR(50) UNIQUE NOT NULL,
@@ -272,8 +265,6 @@ func createTables(conn *pgxpool.Pool) error {
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 		)`,
-
-
 
 		`CREATE TABLE IF NOT EXISTS availabilities (
 			availability_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
@@ -324,15 +315,13 @@ func createTables(conn *pgxpool.Pool) error {
 			updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 		)`,
 
-
-
 		`CREATE TABLE IF NOT EXISTS appointments (
 			appointment_id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
 			appointment_start TIMESTAMP WITH TIME ZONE NOT NULL,
 			appointment_end TIMESTAMP WITH TIME ZONE NOT NULL,
 			title VARCHAR(50) NOT NULL,
 			doctor_id uuid NOT NULL REFERENCES doctor_info(doctor_id),
-			patient_id uuid REFERENCES patient_info(patient_id),
+			patient_id uuid,
 			is_doctor_patient BOOLEAN NOT NULL DEFAULT FALSE,
 			canceled BOOLEAN DEFAULT FALSE,
 			canceled_by VARCHAR(255),
@@ -359,6 +348,17 @@ func createTables(conn *pgxpool.Pool) error {
 		`CREATE INDEX IF NOT EXISTS idx_appointments_doctor_id ON appointments(doctor_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_appointments_patient_id ON appointments(patient_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_appointments_receptionist_id ON appointments(receptionist_id)`,
+
+		`CREATE TABLE IF NOT EXISTS medical_record_consents (
+			patient_id uuid NOT NULL REFERENCES patient_info(patient_id) ON DELETE CASCADE,
+			doctor_id uuid NOT NULL REFERENCES doctor_info(doctor_id) ON DELETE CASCADE,
+			granted_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			revoked_at TIMESTAMP WITH TIME ZONE,
+			PRIMARY KEY (patient_id, doctor_id)
+		)`,
+
+		`CREATE INDEX IF NOT EXISTS idx_medical_record_consents_patient ON medical_record_consents(patient_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_medical_record_consents_doctor ON medical_record_consents(doctor_id)`,
 
 		`CREATE TABLE IF NOT EXISTS folder_file_info (
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -449,7 +449,7 @@ func createTables(conn *pgxpool.Pool) error {
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
 			doctor_id UUID NOT NULL REFERENCES doctor_info(doctor_id),
 			follower_id UUID NOT NULL,
-			follower_type VARCHAR(50) NOT NULL CHECK (follower_type IN ('patient' , 'doctor')),
+			follower_type VARCHAR(50) NOT NULL CHECK (follower_type IN ('patient' , 'doctor', 'receptionist')),
 			followed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			UNIQUE (doctor_id, follower_id, follower_type)
 		)`,
@@ -461,6 +461,7 @@ func createTables(conn *pgxpool.Pool) error {
             content TEXT NOT NULL,
             specialty VARCHAR(100) NOT NULL,
             keywords TEXT[] NOT NULL,
+			image_key TEXT NOT NULL DEFAULT '',
             created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
         );`,
@@ -469,7 +470,7 @@ func createTables(conn *pgxpool.Pool) error {
 			comment_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
 			post_id UUID NOT NULL REFERENCES blog_posts(post_id),
 			user_id UUID NOT NULL,
-			user_type VARCHAR(50) NOT NULL CHECK (user_type IN ('patient', 'doctor')),
+			user_type VARCHAR(50) NOT NULL,
 			content TEXT NOT NULL,
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
@@ -479,7 +480,7 @@ func createTables(conn *pgxpool.Pool) error {
 			like_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
 			post_id UUID NOT NULL REFERENCES blog_posts(post_id),
 			user_id UUID NOT NULL,
-			user_type VARCHAR(50) NOT NULL CHECK (user_type IN ('patient', 'doctor')),
+			user_type VARCHAR(50) NOT NULL,
 			liked_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			UNIQUE (post_id, user_id, user_type)
 		);`,

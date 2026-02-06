@@ -256,27 +256,27 @@ func (s *ReceptionistService) LoginReceptionist(email, password string) (*models
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			log.Printf("Login failed for email: %s - user not found", email)
+			log.Printf("Receptionist login failed: user not found")
 			return nil, "", "", fmt.Errorf("invalid email or password")
 		}
-		log.Printf("Login failed for email: %s - database error: %v", email, err)
+		log.Printf("Receptionist login failed: database error: %v", err)
 		return nil, "", "", fmt.Errorf("database error: %v", err)
 	}
 
 	err = bcrypt.CompareHashAndPassword([]byte(receptionist.Password), []byte(password))
 	if err != nil {
-		log.Printf("Login failed for email: %s - invalid password", email)
+		log.Printf("Receptionist login failed: invalid password")
 		return nil, "", "", fmt.Errorf("invalid email or password")
 	}
 
 	if !receptionist.IsActive {
-		log.Printf("Login failed for email: %s - account is deactivated", email)
+		log.Printf("Receptionist login failed: account is deactivated")
 		return nil, "", "", fmt.Errorf("account is deactivated")
 	}
 
 	accessToken, refreshToken, err := auth.GenerateTokenPair(receptionist.ReceptionistID.String(), "receptionist")
 	if err != nil {
-		log.Printf("Login failed for email: %s - error generating authentication token: %v", email, err)
+		log.Printf("Receptionist login failed: error generating token: %v", err)
 		return nil, "", "", fmt.Errorf("error generating authentication token: %v", err)
 	}
 
@@ -824,7 +824,7 @@ func (s *ReceptionistService) RespondToHiringProposal(receptionistID, proposalID
 	var status string
 	err = tx.QueryRow(
 		context.Background(),
-		`SELECT doctor_id, receptionist_id, status FROM receptionist_hiring_proposals WHERE proposal_id = $1`,
+		`SELECT doctor_id, receptionist_id, status FROM receptionist_hiring_proposals WHERE proposal_id = $1 FOR UPDATE`,
 		pID,
 	).Scan(&doctorID, &proposalReceptionistID, &status)
 	if err != nil {
@@ -855,14 +855,17 @@ func (s *ReceptionistService) RespondToHiringProposal(receptionistID, proposalID
 		}
 	}
 
-	_, err = tx.Exec(
+	result, err := tx.Exec(
 		context.Background(),
-		`UPDATE receptionist_hiring_proposals SET status = $1, updated_at = NOW() WHERE proposal_id = $2`,
+		`UPDATE receptionist_hiring_proposals SET status = $1, updated_at = NOW() WHERE proposal_id = $2 AND status = 'sent'`,
 		newStatus,
 		pID,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if result.RowsAffected() == 0 {
+		return nil, fmt.Errorf("proposal is not pending")
 	}
 
 	if message != nil && *message != "" {

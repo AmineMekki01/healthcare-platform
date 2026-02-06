@@ -1517,27 +1517,6 @@ func TestLoginReceptionist_Integration_NonExistentUser(t *testing.T) {
 	t.Log("Ô£à Non-existent receptionist login properly rejected")
 }
 
-func TestServeWS_Integration(t *testing.T) {
-	handler, _, cleanup := setupHandlerIntegrationTest(t)
-	defer cleanup()
-
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest("GET", "/ws", nil)
-
-	handler.ServeWS(c)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	var response map[string]interface{}
-	err := json.Unmarshal(w.Body.Bytes(), &response)
-	require.NoError(t, err)
-	assert.Contains(t, response["message"], "WebSocket")
-
-	t.Log("Ô£à WebSocket placeholder endpoint works")
-}
-
 func TestRefreshToken_Integration_MultipleSequentialRefreshes(t *testing.T) {
 	handler, ctx, cleanup := setupHandlerIntegrationTest(t)
 	defer cleanup()

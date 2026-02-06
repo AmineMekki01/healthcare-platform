@@ -152,7 +152,21 @@ func (h *AuthHandler) Me(c *gin.Context) {
 }
 
 func (h *AuthHandler) Logout(c *gin.Context) {
-	if refreshToken, err := c.Cookie("refresh_token"); err == nil && refreshToken != "" {
+	refreshToken := ""
+	if cookieToken, err := c.Cookie("refresh_token"); err == nil && cookieToken != "" {
+		refreshToken = cookieToken
+	}
+	if refreshToken == "" {
+		refreshToken = strings.TrimSpace(c.GetHeader("X-Refresh-Token"))
+	}
+	if refreshToken == "" {
+		var request struct {
+			RefreshToken string `json:"refreshToken"`
+		}
+		_ = c.ShouldBindJSON(&request)
+		refreshToken = strings.TrimSpace(request.RefreshToken)
+	}
+	if refreshToken != "" {
 		_ = h.authService.RevokeAuthSession(c.Request.Context(), refreshToken)
 	}
 	h.clearAuthCookies(c)
@@ -296,8 +310,11 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 
 	h.setAuthCookies(c, newAccessToken, newRefreshToken)
 	c.JSON(http.StatusOK, gin.H{
-		"success":     true,
-		"accessToken": newAccessToken,
+		"success":      true,
+		"accessToken":  newAccessToken,
+		"refreshToken": newRefreshToken,
+		"userId":       userID,
+		"userType":     userType,
 	})
 }
 
@@ -771,18 +788,17 @@ func (h *AuthHandler) RegisterReceptionist(c *gin.Context) {
 func (h *AuthHandler) LoginReceptionist(c *gin.Context) {
 	var req models.ReceptionistLoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		log.Printf("Login failed for email: %s - %v", req.Email, err)
+		log.Printf("Receptionist login failed: invalid request data")
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
 
 	receptionist, accessToken, refreshToken, err := h.receptionistService.LoginReceptionist(req.Email, req.Password)
 	if err != nil {
-		log.Printf("Login failed for email: %s - %v", req.Email, err)
+		log.Printf("Receptionist login failed: %v", err)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return
 	}
-	log.Println("recep : ", receptionist)
 
 	_ = h.authService.CreateAuthSession(
 		c.Request.Context(),
@@ -797,12 +813,18 @@ func (h *AuthHandler) LoginReceptionist(c *gin.Context) {
 	h.setAuthCookies(c, accessToken, refreshToken)
 
 	c.JSON(http.StatusOK, gin.H{
-		"receptionist": receptionist,
-		"accessToken":  accessToken,
-		"refreshToken": refreshToken,
+		"success":           true,
+		"accessToken":       accessToken,
+		"refreshToken":      refreshToken,
+		"userId":            receptionist.ReceptionistID.String(),
+		"userType":          "receptionist",
+		"assignedDoctorId":  receptionist.AssignedDoctorID,
+		"firstName":         receptionist.FirstName,
+		"firstNameAr":       receptionist.FirstNameAr,
+		"lastName":          receptionist.LastName,
+		"lastNameAr":        receptionist.LastNameAr,
+		"email":             receptionist.Email,
+		"profilePictureUrl": receptionist.ProfilePictureURL,
+		"receptionist":      receptionist,
 	})
-}
-
-func (h *AuthHandler) ServeWS(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"message": "WebSocket to be implemented"})
 }
