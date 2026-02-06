@@ -1,8 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
+	"net/url"
+	"time"
+	_ "time/tzdata"
 
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/database"
@@ -10,6 +14,26 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+func redactQuery(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.RawQuery == "" {
+		return rawURL
+	}
+	q := u.Query()
+	changed := false
+	for key := range q {
+		if key == "token" || key == "access_token" || key == "refresh_token" {
+			q.Set(key, "[REDACTED]")
+			changed = true
+		}
+	}
+	if !changed {
+		return rawURL
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
 
 func main() {
 	cfg := config.Load()
@@ -20,7 +44,19 @@ func main() {
 	}
 	defer db.Close()
 
-	router := gin.Default()
+	router := gin.New()
+	router.Use(gin.Recovery())
+	router.Use(gin.LoggerWithFormatter(func(param gin.LogFormatterParams) string {
+		path := redactQuery(param.Request.URL.RequestURI())
+		return fmt.Sprintf("[GIN] %s | %d | %13v | %15s | %-7s %s\n",
+			param.TimeStamp.Format(time.RFC3339),
+			param.StatusCode,
+			param.Latency,
+			param.ClientIP,
+			param.Method,
+			path,
+		)
+	}))
 
 	routes.SetupRoutes(router, db, cfg)
 

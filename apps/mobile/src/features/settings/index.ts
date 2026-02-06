@@ -1,0 +1,21 @@
+export { settingsService } from './service';
+export type {
+  CalendarEvent,
+  CreateCalendarEventInput,
+  CreateVaccinationInput,
+  DoctorAdditionalInfo,
+  DoctorAward,
+  DoctorCertification,
+  DoctorHospital,
+  DoctorLanguage,
+  DoctorOrganization,
+  FollowedDoctor,
+  InsuranceProvider,
+  UpdateCalendarEventInput,
+  UpdateHealthProfileInput,
+  UpdateVaccinationInput,
+  UserHealthProfile,
+  UserVaccination,
+  WeeklyScheduleBlock,
+  WeeklyScheduleEntry,
+} from './service';

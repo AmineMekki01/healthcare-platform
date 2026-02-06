@@ -57,7 +57,7 @@ func GetUserImageRoute(c *gin.Context, db *pgxpool.Pool) {
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			log.Printf("User not found: %s", userID)
+			log.Printf("User not found for image request")
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
 		} else {
 			log.Printf("Error fetching user image: %v", err)

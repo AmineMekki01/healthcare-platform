@@ -38,7 +38,9 @@ type PatientDetailedInfo struct {
 	PatientID         uuid.UUID `json:"patientId"`
 	Username          string    `json:"username"`
 	FirstName         string    `json:"firstName"`
+	FirstNameAr       string    `json:"firstNameAr"`
 	LastName          string    `json:"lastName"`
+	LastNameAr        string    `json:"lastNameAr"`
 	Email             string    `json:"email"`
 	PhoneNumber       *string   `json:"phoneNumber"`
 	Age               *int      `json:"age"`
@@ -111,7 +113,9 @@ type PrescribedMedicine struct {
 type CreatePatientRequest struct {
 	Username          string `json:"username" binding:"required"`
 	FirstName         string `json:"firstName" binding:"required"`
+	FirstNameAr       string `json:"firstNameAr"`
 	LastName          string `json:"lastName" binding:"required"`
+	LastNameAr        string `json:"lastNameAr"`
 	Email             string `json:"email" binding:"required,email"`
 	Password          string `json:"password" binding:"required,min=6"`
 	PhoneNumber       string `json:"phoneNumber" binding:"required"`

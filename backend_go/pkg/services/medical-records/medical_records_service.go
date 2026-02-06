@@ -55,10 +55,17 @@ func (s *MedicalRecordsService) CreateFolder(fileFolder *models.FileFolder) erro
 	fileFolder.FolderType = models.FolderTypePersonal
 	fileFolder.Category = nil
 	fileFolder.OwnerUserID = &fileFolder.UserID
-	fileFolder.PatientID = &fileFolder.UserID
+	if fileFolder.UserType == "patient" {
+		fileFolder.PatientID = &fileFolder.UserID
+	} else {
+		fileFolder.PatientID = nil
+	}
 	fileFolder.UploadedByUserID = &fileFolder.UserID
-	patientRole := "patient"
-	fileFolder.UploadedByRole = &patientRole
+	role := fileFolder.UserType
+	if role == "" {
+		role = "patient"
+	}
+	fileFolder.UploadedByRole = &role
 	fileFolder.IncludedInRAG = false
 
 	var folderPath string
@@ -141,8 +148,8 @@ func (s *MedicalRecordsService) UploadFile(fileInfo *models.FileFolder, file io.
 	fileInfo.IncludedInRAG = (fileInfo.FolderType == models.FolderTypeClinical)
 
 	_, err := s.db.Exec(context.Background(),
-		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
-		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG)
+		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG)
 	if err != nil {
 		return fmt.Errorf("failed to insert file info: %v", err)
 	}
@@ -669,7 +676,9 @@ func (s *MedicalRecordsService) GetEligiblePatientsForDoctor(doctorID string, li
 		SELECT DISTINCT
 			p.patient_id as id,
 			p.first_name,
+			COALESCE(p.first_name_ar, '') as first_name_ar,
 			p.last_name,
+			COALESCE(p.last_name_ar, '') as last_name_ar,
 			p.email,
 			'patient' as role
 		FROM patient_info p
@@ -688,11 +697,12 @@ func (s *MedicalRecordsService) GetEligiblePatientsForDoctor(doctorID string, li
 	var users []models.User
 	for rows.Next() {
 		var user models.User
-		var firstName, lastName string
-		if err := rows.Scan(&user.ID, &firstName, &lastName, &user.Email, &user.Role); err != nil {
+		var firstName, firstNameAr, lastName, lastNameAr string
+		if err := rows.Scan(&user.ID, &firstName, &firstNameAr, &lastName, &lastNameAr, &user.Email, &user.Role); err != nil {
 			return nil, fmt.Errorf("error scanning eligible patient row: %v", err)
 		}
 		user.Name = fmt.Sprintf("%s %s", firstName, lastName)
+		user.NameAr = strings.TrimSpace(firstNameAr + " " + lastNameAr)
 		users = append(users, user)
 	}
 
@@ -716,8 +726,8 @@ func (s *MedicalRecordsService) GetMedicalRecordsByCategory(userID, userType, ca
 	baseQuery = `
 	SELECT 
 		id, name, created_at, updated_at, type, size, extension, path,
-		folder_type, category, owner_user_id, patient_id, 
-		uploaded_by_user_id, uploaded_by_role, included_in_rag
+		folder_type, category, body_part, study_date, doctor_name,
+		owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag
 	FROM 
 		folder_file_info 
 	WHERE 
@@ -747,7 +757,7 @@ func (s *MedicalRecordsService) GetMedicalRecordsByCategory(userID, userType, ca
 
 		err := rows.Scan(
 			&record.ID, &record.Name, &record.CreatedAt, &record.UpdatedAt,
-			&record.Type, &record.Size, &record.Ext, &path, &folderTypeStr, &categoryStr, &record.OwnerUserID, &record.PatientID, &record.UploadedByUserID, &record.UploadedByRole, &record.IncludedInRAG)
+			&record.Type, &record.Size, &record.Ext, &path, &folderTypeStr, &categoryStr, &record.BodyPart, &record.StudyDate, &record.DoctorName, &record.OwnerUserID, &record.PatientID, &record.UploadedByUserID, &record.UploadedByRole, &record.IncludedInRAG)
 		if err != nil {
 			return nil, fmt.Errorf("error scanning row: %v", err)
 		}
@@ -799,8 +809,8 @@ func (s *MedicalRecordsService) ShareDocumentToPatient(fileInfo *models.FileFold
 	fileInfo.IncludedInRAG = (fileInfo.FolderType == models.FolderTypeClinical)
 
 	_, err := s.db.Exec(context.Background(),
-		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
-		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG)
+		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG)
 	if err != nil {
 		return fmt.Errorf("failed to insert file info: %v", err)
 	}

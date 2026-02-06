@@ -500,6 +500,11 @@ func TestGetReports_Success(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("userId", patientID)
+		c.Set("userType", "doctor")
+		c.Next()
+	})
 	router.GET("/reports/:userId", handler.GetReports)
 
 	url := fmt.Sprintf("/reports/%s", patientID)
@@ -1188,6 +1193,11 @@ func TestGetReportsWithFilters(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("userId", patientID)
+		c.Set("userType", "doctor")
+		c.Next()
+	})
 	router.GET("/reports/:userId", handler.GetReports)
 
 	tests := []struct {

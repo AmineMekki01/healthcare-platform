@@ -24,8 +24,6 @@ func SetupPublicAuthRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *confi
 	router.POST("/auth/login/receptionist", authHandler.LoginReceptionist)
 
 	router.POST("/refresh-token", authHandler.RefreshToken)
-
-	router.GET("/ws", authHandler.ServeWS)
 }
 
 func SetupProtectedAuthRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *config.Config) {

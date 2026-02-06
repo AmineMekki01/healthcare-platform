@@ -24,6 +24,7 @@ func SetupDoctorOnlyRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *confi
 	router.GET("/profile", doctorHandler.GetDoctorProfile)
 	router.GET("/receptionist/talent-pool", doctorHandler.GetTalentPool)
 	router.GET("/doctor/hiring-proposals", doctorHandler.ListHiringProposals)
+	router.PATCH("/doctor/hiring-proposals/:proposalId/withdraw", doctorHandler.WithdrawHiringProposal)
 	router.POST("/doctor/hire-receptionist", doctorHandler.HireReceptionist)
 	router.GET("/staff/search", doctorHandler.SearchStaff)
 	router.GET("/doctor/staff/:doctorId", doctorHandler.GetDoctorStaff)

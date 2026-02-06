@@ -45,12 +45,16 @@ func (s *FollowService) FollowDoctor(doctorID, followerID, followerType string) 
 	return nil
 }
 
-func (s *FollowService) UnfollowDoctor(doctorID, followerID string) error {
+func (s *FollowService) UnfollowDoctor(doctorID, followerID, followerType string) error {
 	if _, err := uuid.Parse(doctorID); err != nil {
 		return fmt.Errorf("invalid doctor ID: %v", err)
 	}
 	if _, err := uuid.Parse(followerID); err != nil {
 		return fmt.Errorf("invalid follower ID: %v", err)
+	}
+	followerType = string([]byte(followerType))
+	if followerType == "" {
+		return fmt.Errorf("invalid follower type")
 	}
 
 	tx, err := s.db.BeginTx(context.Background(), pgx.TxOptions{})
@@ -69,8 +73,8 @@ func (s *FollowService) UnfollowDoctor(doctorID, followerID string) error {
 
 	result, err := tx.Exec(context.Background(),
 		`DELETE FROM followers 
-         WHERE doctor_id = $1 AND follower_id = $2`,
-		doctorID, followerID)
+         WHERE doctor_id = $1 AND follower_id = $2 AND follower_type = $3`,
+		doctorID, followerID, followerType)
 
 	if err != nil {
 		return fmt.Errorf("failed to unfollow doctor: %v", err)

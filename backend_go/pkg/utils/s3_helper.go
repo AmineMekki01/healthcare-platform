@@ -29,7 +29,6 @@ func GeneratePresignedURL(presignClient *s3.PresignClient, bucket, key string) (
 		return "", err
 	}
 
-	log.Println("Generated presigned URL:", request.URL)
 	return request.URL, nil
 }
 

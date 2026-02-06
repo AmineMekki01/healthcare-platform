@@ -70,6 +70,11 @@ func (h *CalendarHandler) FindAvailableSlots(c *gin.Context) {
 		return
 	}
 
+	loc, err := time.LoadLocation("Africa/Casablanca")
+	if err != nil {
+		loc = time.Local
+	}
+
 	startDateStr := c.Query("startDate")
 	endDateStr := c.Query("endDate")
 	durationStr := c.DefaultQuery("duration", "30")
@@ -80,13 +85,13 @@ func (h *CalendarHandler) FindAvailableSlots(c *gin.Context) {
 		return
 	}
 
-	startDate, err := time.Parse("2006-01-02", startDateStr)
+	startDate, err := time.ParseInLocation("2006-01-02", startDateStr, loc)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid startDate format"})
 		return
 	}
 
-	endDate, err := time.Parse("2006-01-02", endDateStr)
+	endDate, err := time.ParseInLocation("2006-01-02", endDateStr, loc)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid endDate format"})
 		return
@@ -138,6 +143,11 @@ func (h *CalendarHandler) GetCalendarEvents(c *gin.Context) {
 		return
 	}
 
+	loc, err := time.LoadLocation("Africa/Casablanca")
+	if err != nil {
+		loc = time.Local
+	}
+
 	startDateStr := c.Query("startDate")
 	endDateStr := c.Query("endDate")
 
@@ -146,13 +156,13 @@ func (h *CalendarHandler) GetCalendarEvents(c *gin.Context) {
 		return
 	}
 
-	startDate, err := time.Parse("2006-01-02", startDateStr)
+	startDate, err := time.ParseInLocation("2006-01-02", startDateStr, loc)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid startDate format"})
 		return
 	}
 
-	endDate, err := time.Parse("2006-01-02", endDateStr)
+	endDate, err := time.ParseInLocation("2006-01-02", endDateStr, loc)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid endDate format"})
 		return

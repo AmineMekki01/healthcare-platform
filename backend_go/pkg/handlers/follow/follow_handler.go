@@ -43,8 +43,9 @@ func (h *FollowHandler) UnfollowDoctor(c *gin.Context) {
 	doctorID := c.Param("doctorId")
 
 	userID := c.GetString("userId")
+	userType := c.GetString("userType")
 
-	err := h.followService.UnfollowDoctor(doctorID, userID)
+	err := h.followService.UnfollowDoctor(doctorID, userID, userType)
 	if err != nil {
 		log.Printf("Error unfollowing doctor: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

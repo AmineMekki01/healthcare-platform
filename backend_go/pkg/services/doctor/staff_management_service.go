@@ -640,6 +640,66 @@ func (s *DoctorService) ListHiringProposalsForDoctor(doctorID string) ([]map[str
 	return proposals, nil
 }
 
+func (s *DoctorService) WithdrawHiringProposal(doctorID, proposalID string) (map[string]interface{}, error) {
+	doctorUUID, err := uuid.Parse(doctorID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid doctor ID")
+	}
+	proposalUUID, err := uuid.Parse(proposalID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid proposal ID")
+	}
+
+	tx, err := s.db.Begin(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+
+	var receptionistID uuid.UUID
+	var status string
+	err = tx.QueryRow(
+		context.Background(),
+		`SELECT receptionist_id, status FROM receptionist_hiring_proposals WHERE proposal_id = $1 AND doctor_id = $2 FOR UPDATE`,
+		proposalUUID,
+		doctorUUID,
+	).Scan(&receptionistID, &status)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, fmt.Errorf("proposal not found")
+		}
+		return nil, err
+	}
+
+	if status != "sent" {
+		return nil, fmt.Errorf("proposal is not pending")
+	}
+
+	result, err := tx.Exec(
+		context.Background(),
+		`UPDATE receptionist_hiring_proposals SET status = 'withdrawn', updated_at = NOW() WHERE proposal_id = $1 AND doctor_id = $2 AND status = 'sent'`,
+		proposalUUID,
+		doctorUUID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if result.RowsAffected() == 0 {
+		return nil, fmt.Errorf("proposal is not pending")
+	}
+
+	if err := tx.Commit(context.Background()); err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{
+		"proposalId":     proposalUUID.String(),
+		"doctorId":       doctorUUID.String(),
+		"receptionistId": receptionistID.String(),
+		"status":         "withdrawn",
+	}, nil
+}
+
 func (s *DoctorService) GetReceptionistByID(receptionistID string) (*models.Receptionist, error) {
 	receptionistUUID, err := uuid.Parse(receptionistID)
 	if err != nil {

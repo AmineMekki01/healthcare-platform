@@ -11,15 +11,13 @@ import (
 
 func SetupSettingsRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *config.Config) {
 	settingsService := services.NewSettingsService(db, cfg)
-
 	settingsHandler := handlers.NewSettingsHandler(settingsService)
 
-	settings := router.Group("/settings")
-	{
-		settings.GET("/user/:userId", settingsHandler.GetUserByID)
-		settings.PUT("/user/:userId", settingsHandler.UpdateUserInfo)
+	router.GET("/insurance-providers", settingsHandler.ListInsuranceProviders)
 
-		settings.GET("/doctor/:doctorId/additional", settingsHandler.GetDoctorAdditionalInfo)
-		settings.PUT("/doctor/:doctorId/additional", settingsHandler.UpdateDoctorAdditionalInfo)
-	}
+	router.GET("/user/:userId", settingsHandler.GetUserByID)
+	router.PUT("/user/:userId", settingsHandler.UpdateUserInfo)
+
+	router.GET("/doctor/additional-info/:doctorId", settingsHandler.GetDoctorAdditionalInfo)
+	router.PUT("/doctor/additional-info/:doctorId", settingsHandler.UpdateDoctorAdditionalInfo)
 }

@@ -17,14 +17,14 @@ import (
 type ChatHandler struct {
 	chatService *chatService.ChatService
 	config      *config.Config
-	wsClients   map[string]*utils.WSClient
+	wsManager   *utils.WSClientManager
 }
 
-func NewChatHandler(db *pgxpool.Pool, cfg *config.Config, wsClients map[string]*utils.WSClient) *ChatHandler {
+func NewChatHandler(db *pgxpool.Pool, cfg *config.Config, wsManager *utils.WSClientManager) *ChatHandler {
 	return &ChatHandler{
 		chatService: chatService.NewChatService(db, cfg),
 		config:      cfg,
-		wsClients:   wsClients,
+		wsManager:   wsManager,
 	}
 }
 
@@ -37,7 +37,7 @@ func (h *ChatHandler) GetChatsForUser(c *gin.Context) {
 
 	chats, err := h.chatService.GetChatsForUser(userID)
 	if err != nil {
-		log.Printf("Error getting chats for user %s: %v", userID, err)
+		log.Printf("Error getting chats: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve chats"})
 		return
 	}
@@ -80,24 +80,16 @@ func (h *ChatHandler) SendMessage(c *gin.Context) {
 		return
 	}
 
-	if wsClient, exists := h.wsClients[request.RecipientID]; exists {
-		wsMessage := gin.H{
-			"type":         "new_message",
-			"chat_id":      request.ChatID,
-			"sender_id":    userID,
-			"recipient_id": request.RecipientID,
-			"content":      request.Content,
-			"created_at":   message.CreatedAt,
-		}
-
-		if messageBytes, err := json.Marshal(wsMessage); err == nil {
-			select {
-			case wsClient.Send <- messageBytes:
-			default:
-				close(wsClient.Send)
-				delete(h.wsClients, request.RecipientID)
-			}
-		}
+	wsMessage := gin.H{
+		"type":         "new_message",
+		"chat_id":      request.ChatID,
+		"sender_id":    userID,
+		"recipient_id": request.RecipientID,
+		"content":      request.Content,
+		"created_at":   message.CreatedAt,
+	}
+	if messageBytes, err := json.Marshal(wsMessage); err == nil {
+		h.wsManager.Send(request.RecipientID, messageBytes)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Message sent successfully"})
@@ -315,7 +307,7 @@ func (h *ChatHandler) WebSocketHandler(c *gin.Context) {
 		return
 	}
 
-	conn, err := utils.Upgrader.Upgrade(c.Writer, c.Request, nil)
+	conn, err := h.wsManager.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		log.Printf("Failed to upgrade connection: %v", err)
 		return
@@ -327,7 +319,11 @@ func (h *ChatHandler) WebSocketHandler(c *gin.Context) {
 		UserID: userID,
 	}
 
-	h.wsClients[userID] = client
+	if !h.wsManager.Add(client) {
+		log.Printf("WS connection limit reached")
+		conn.Close()
+		return
+	}
 
 	go h.handleWebSocketMessages(client)
 	go h.handleWebSocketWrites(client)
@@ -335,8 +331,7 @@ func (h *ChatHandler) WebSocketHandler(c *gin.Context) {
 
 func (h *ChatHandler) handleWebSocketMessages(client *utils.WSClient) {
 	defer func() {
-		delete(h.wsClients, client.UserID)
-		client.Conn.Close()
+		h.wsManager.Remove(client)
 	}()
 
 	for {

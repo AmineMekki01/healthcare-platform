@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime/multipart"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"healthcare_backend/pkg/utils"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v4"
 	"github.com/jackc/pgx/v4/pgxpool"
 	"github.com/lib/pq"
 )
@@ -23,6 +26,7 @@ type FeedService struct {
 }
 
 var ErrPostNotFound = errors.New("post not found")
+var ErrForbidden = errors.New("forbidden")
 
 func NewFeedService(db *pgxpool.Pool, cfg *config.Config) *FeedService {
 	return &FeedService{
@@ -31,13 +35,18 @@ func NewFeedService(db *pgxpool.Pool, cfg *config.Config) *FeedService {
 	}
 }
 
-func (s *FeedService) CreateBlogPost(title, content, userID, specialty string, keywords []string) error {
-	_, err := s.db.Exec(context.Background(), `
+func (s *FeedService) CreateBlogPost(title, content, userID, specialty string, keywords []string) (uuid.UUID, error) {
+	var postID uuid.UUID
+	err := s.db.QueryRow(context.Background(), `
 		INSERT INTO blog_posts (doctor_id, title, content, specialty, keywords, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, userID, title, content, specialty, pq.Array(keywords), time.Now(), time.Now())
+		RETURNING post_id
+	`, userID, title, content, specialty, pq.Array(keywords), time.Now(), time.Now()).Scan(&postID)
+	if err != nil {
+		return uuid.UUID{}, err
+	}
 
-	return err
+	return postID, nil
 }
 
 func (s *FeedService) LikePost(postID, userID uuid.UUID, userType string) error {
@@ -207,14 +216,14 @@ func (s *FeedService) GetFeed(userType, userID, specialty, searchQuery string) (
 	if userType == "doctor" {
 		doctorUUID, err := uuid.Parse(userID)
 		if err != nil {
-			log.Printf("GetFeed: Error parsing doctor userID '%s': %v", userID, err)
+			log.Printf("GetFeed: Error parsing doctor userID: %v", err)
 			return nil, err
 		}
 		doctorIDs = append(doctorIDs, doctorUUID)
 	}
 
 	if len(doctorIDs) == 0 {
-		log.Printf("GetFeed: No doctors found for user %s (%s), returning empty feed", userID, userType)
+		log.Printf("GetFeed: No doctors found, returning empty feed")
 		return []models.BlogPost{}, nil
 	}
 
@@ -226,6 +235,7 @@ func (s *FeedService) GetFeed(userType, userID, specialty, searchQuery string) (
 			bp.content,
 			bp.specialty,
 			bp.keywords,
+			bp.image_key,
 			bp.created_at,
 			bp.updated_at,
 			di.first_name || ' ' || di.last_name AS doctor_name,
@@ -281,6 +291,7 @@ func (s *FeedService) GetFeed(userType, userID, specialty, searchQuery string) (
 			&post.Content,
 			&post.Specialty,
 			pq.Array(&post.Keywords),
+			&post.ImageKey,
 			&post.CreatedAt,
 			&post.UpdatedAt,
 			&post.DoctorName,
@@ -293,14 +304,14 @@ func (s *FeedService) GetFeed(userType, userID, specialty, searchQuery string) (
 			&post.CommentsCount,
 			&post.IsLiked,
 		)
+		if err != nil {
+			return nil, err
+		}
 
 		var doctorIDStr string
 		doctorIDStr = post.DoctorID.String()
 		post.DoctorAvatar, _ = utils.GetUserImage(doctorIDStr, "doctor", context.Background(), s.db)
-
-		if err != nil {
-			return nil, err
-		}
+		post.ImageURL = s.getPostImageURL(post.ImageKey)
 		posts = append(posts, post)
 	}
 
@@ -320,6 +331,7 @@ func (s *FeedService) GetPostByID(postID, userID uuid.UUID, userType string) (*m
 			d.profile_photo_url AS doctor_avatar,
 			bp.title,
 			bp.content,
+			bp.image_key,
 			bp.created_at,
 			bp.specialty,
 			bp.keywords,
@@ -347,6 +359,7 @@ func (s *FeedService) GetPostByID(postID, userID uuid.UUID, userType string) (*m
 		&post.DoctorAvatar,
 		&post.Title,
 		&post.Content,
+		&post.ImageKey,
 		&post.CreatedAt,
 		&post.Specialty,
 		pq.Array(&post.Keywords),
@@ -362,6 +375,7 @@ func (s *FeedService) GetPostByID(postID, userID uuid.UUID, userType string) (*m
 	var doctorIDStr string
 	doctorIDStr = post.DoctorID.String()
 	post.DoctorAvatar, _ = utils.GetUserImage(doctorIDStr, "doctor", context.Background(), s.db)
+	post.ImageURL = s.getPostImageURL(post.ImageKey)
 
 	return &post, nil
 }
@@ -373,6 +387,7 @@ func (s *FeedService) GetDoctorPosts(userID string) ([]models.BlogPost, error) {
 			bp.doctor_id,
 			bp.title,
 			bp.content,
+			bp.image_key,
 			bp.created_at,
 			bp.updated_at,
 			bp.specialty,
@@ -404,6 +419,7 @@ func (s *FeedService) GetDoctorPosts(userID string) ([]models.BlogPost, error) {
 			&post.DoctorID,
 			&post.Title,
 			&post.Content,
+			&post.ImageKey,
 			&post.CreatedAt,
 			&post.UpdatedAt,
 			&post.Specialty,
@@ -420,6 +436,7 @@ func (s *FeedService) GetDoctorPosts(userID string) ([]models.BlogPost, error) {
 		if err != nil {
 			return nil, err
 		}
+		post.ImageURL = s.getPostImageURL(post.ImageKey)
 		posts = append(posts, post)
 	}
 
@@ -471,4 +488,70 @@ func (s *FeedService) DeleteDoctorPost(postID string) error {
 	}
 
 	return tx.Commit(context.Background())
+}
+
+func (s *FeedService) UploadPostImage(postID, doctorID uuid.UUID, file multipart.File, header *multipart.FileHeader) (string, string, error) {
+	ctx := context.Background()
+
+	var ownerDoctorID uuid.UUID
+	err := s.db.QueryRow(ctx, `SELECT doctor_id FROM blog_posts WHERE post_id = $1`, postID).Scan(&ownerDoctorID)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return "", "", ErrPostNotFound
+		}
+		return "", "", err
+	}
+	if ownerDoctorID != doctorID {
+		return "", "", ErrForbidden
+	}
+
+	contentType := strings.ToLower(header.Header.Get("Content-Type"))
+	ext := ""
+	switch contentType {
+	case "image/jpeg", "image/jpg":
+		ext = ".jpg"
+	case "image/png":
+		ext = ".png"
+	default:
+		ext = strings.ToLower(filepath.Ext(header.Filename))
+		if ext != ".jpg" && ext != ".jpeg" && ext != ".png" {
+			return "", "", fmt.Errorf("unsupported image type")
+		}
+		if ext == ".jpeg" {
+			ext = ".jpg"
+		}
+	}
+
+	key := fmt.Sprintf("post-artifacts/posts/%s/cover/%s%s", postID.String(), uuid.New().String(), ext)
+
+	if err := utils.UploadToS3(file, header, key); err != nil {
+		return "", "", fmt.Errorf("failed to upload to S3: %v", err)
+	}
+
+	cmd, err := s.db.Exec(ctx, `UPDATE blog_posts SET image_key = $1, updated_at = NOW() WHERE post_id = $2 AND doctor_id = $3`, key, postID, doctorID)
+	if err != nil {
+		return "", "", err
+	}
+	if cmd.RowsAffected() == 0 {
+		return "", "", ErrPostNotFound
+	}
+
+	presignedURL, err := utils.GeneratePresignedObjectURL(key)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to generate presigned URL: %v", err)
+	}
+	return presignedURL, key, nil
+}
+
+func (s *FeedService) getPostImageURL(key string) string {
+	if key == "" {
+		return ""
+	}
+
+	presignedURL, err := utils.GeneratePresignedObjectURL(key)
+	if err != nil {
+		log.Printf("Warning: failed to generate presigned URL for post image: %v", err)
+		return ""
+	}
+	return presignedURL
 }

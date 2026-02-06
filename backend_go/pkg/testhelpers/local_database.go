@@ -238,6 +238,17 @@ func SetupLocalTestDatabase(ctx context.Context) (*LocalTestDatabase, error) {
 		updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 	)`)
 
+	_, _ = pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS tbibi_test.medical_record_consents (
+		patient_id uuid NOT NULL REFERENCES tbibi_test.patient_info(patient_id) ON DELETE CASCADE,
+		doctor_id uuid NOT NULL REFERENCES tbibi_test.doctor_info(doctor_id) ON DELETE CASCADE,
+		granted_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+		revoked_at TIMESTAMP WITH TIME ZONE,
+		PRIMARY KEY (patient_id, doctor_id)
+	)`)
+
+	_, _ = pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_medical_record_consents_patient ON tbibi_test.medical_record_consents(patient_id)`)
+	_, _ = pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_medical_record_consents_doctor ON tbibi_test.medical_record_consents(doctor_id)`)
+
 	_, _ = pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS tbibi_test.availabilities (
 		availability_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
 		doctor_id uuid NOT NULL REFERENCES doctor_info(doctor_id),
