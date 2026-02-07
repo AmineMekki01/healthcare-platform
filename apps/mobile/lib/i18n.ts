@@ -257,20 +257,23 @@ const resources = {
               badge: 'For solo practice',
               cta: 'Request demo',
               bullets: {
-                one: 'Scheduling + patient profiles',
-                two: 'Secure records + uploads',
-                three: 'Messaging and reminders',
+                one: 'Appointment Scheduling',
+                two: 'Secure Medical Records + Easy medical records sharing',
+                three: 'Real-time Messaging and reminders',
+                four: 'Staff Management',
+                five: 'Health feed - publish articles and engage community'
               },
             },
             clinic: {
-              title: 'Basic + AI',
-              price: '750 MAD / month',
+              title: 'Basic + Artificial Intelligence (AI)',
+              price: '850 MAD / month',
               badge: 'Includes AI services',
               cta: 'Request demo',
               bullets: {
                 one: 'Everything in Basic',
-                two: 'AI assistance for documentation and workflows',
-                three: 'Automation and smart suggestions',
+                two: 'AI assistance for patient documentation',
+                three: 'Custom Automation and smart suggestions',
+                four: 'Priority support'
               },
             },
             enterprise: {
@@ -1827,14 +1830,25 @@ const resources = {
               price: '500 MAD / mois',
               badge: 'Cabinet individuel',
               cta: 'Demander démo',
-              bullets: { one: 'Planning + Profils', two: 'Sujets sécurisés', three: 'Messages' },
+              bullets: {
+                one: 'Planification des rendez-vous',
+                two: 'Gestion des dossiers patients sécurisés',
+                three: 'Messagerie en temps réel',
+                four: 'Gestion des équipes',
+                five: 'Flux de santé - publication d\'articles et engagement de la communauté'
+              },
             },
             clinic: {
-              title: 'Basique + IA',
-              price: '750 MAD / mois',
+              title: 'Basique + Intelligence Artificielle (IA)',
+              price: '850 MAD / mois',
               badge: 'Services IA inclus',
               cta: 'Demander démo',
-              bullets: { one: 'Tout dans Basique', two: 'Assistance IA', three: 'Automatisation' },
+              bullets: {
+                one: 'Tout dans Basique',
+                two: 'Assistance IA pour la documentation',
+                three: 'Automatisation des tâches',
+                four: 'priorité de traitement des demandes',
+              },
             },
             enterprise: {
               title: 'Hôpitaux',
@@ -2104,7 +2118,7 @@ const resources = {
         sharedTabTitle: 'Partagé',
         sharedWithMe: 'Partagé avec moi',
         sharedByMe: 'Partagé par moi',
-        clinical: 'Sujets cliniques',
+        clinical: 'Documents cliniques',
         sharedBy: 'Par:',
         sharedWith: 'Avec:',
         searchPlaceholder: 'Rechercher...',

@@ -108,7 +108,6 @@ export default function SettingsScreen() {
             </>
           ) : null}
 
-          <Text className="mt-6 text-sm font-extrabold text-hc-muted">{t('settings.sections.preferences')}</Text>
           <View />
 
           {showApiOverride ? (
