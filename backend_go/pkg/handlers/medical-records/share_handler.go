@@ -15,7 +15,7 @@ import (
 )
 
 type ShareHandler struct {
-	shareService *shareService.ShareService
+	shareService shareService.ShareServiceInterface
 	config       *config.Config
 	db           *pgxpool.Pool
 }

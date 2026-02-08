@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -84,9 +85,9 @@ func TestGetAvailabilities_Success(t *testing.T) {
 
 	day := time.Now().Add(24 * time.Hour).Format("2006-01-02")
 	currentTime := time.Now().Format(time.RFC3339)
-	url := fmt.Sprintf("/availabilities?doctorId=%s&day=%s&currentTime=%s", doctorID, day, currentTime)
+	requestURL := fmt.Sprintf("/availabilities?doctorId=%s&day=%s&currentTime=%s", doctorID, day, url.QueryEscape(currentTime))
 
-	req, _ := http.NewRequest("GET", url, nil)
+	req, _ := http.NewRequest("GET", requestURL, nil)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -1043,6 +1044,11 @@ func TestGetReport_NotFound(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("userId", uuid.New().String())
+		c.Set("userType", "doctor")
+		c.Next()
+	})
 	router.GET("/reports/:reportId", handler.GetReport)
 
 	fakeReportID := uuid.New().String()
@@ -1262,9 +1268,9 @@ func TestGetAvailabilities_EdgeCases(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			day := time.Now().Add(time.Duration(tt.dayOffset) * 24 * time.Hour).Format("2006-01-02")
 			currentTime := time.Now().Format(time.RFC3339)
-			url := fmt.Sprintf("/availabilities?doctorId=%s&day=%s&currentTime=%s", doctorID, day, currentTime)
+			requestURL := fmt.Sprintf("/availabilities?doctorId=%s&day=%s&currentTime=%s", doctorID, day, url.QueryEscape(currentTime))
 
-			req, _ := http.NewRequest("GET", url, nil)
+			req, _ := http.NewRequest("GET", requestURL, nil)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
 

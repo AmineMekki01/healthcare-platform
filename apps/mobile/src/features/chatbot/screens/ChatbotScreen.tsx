@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, FlatList, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import * as DocumentPicker from 'expo-document-picker';
+import Markdown from 'react-native-markdown-display';
 
 import { useAuth } from '@/shared/auth';
 import { chatbotService, ChatDocument, ChatMessage, ChatSummary, PatientSearchResult } from '@/features/chatbot';
@@ -476,10 +477,9 @@ export default function ChatbotScreen() {
                         mentionClassName: 'font-extrabold text-amber-200',
                       })
                     ) : (
-                      renderContentWithMentions(item.content, {
-                        baseClassName: 'text-hc-text',
-                        mentionClassName: 'font-extrabold text-hc-text',
-                      })
+                      <Markdown>
+                        {item.content}
+                      </Markdown>
                     )}
                   </View>
                   {item.id ? (

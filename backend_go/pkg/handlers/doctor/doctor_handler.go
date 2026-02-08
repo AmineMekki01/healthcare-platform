@@ -13,10 +13,10 @@ import (
 )
 
 type DoctorHandler struct {
-	doctorService *doctor.DoctorService
+	doctorService doctor.Service
 }
 
-func NewDoctorHandler(doctorService *doctor.DoctorService) *DoctorHandler {
+func NewDoctorHandler(doctorService doctor.Service) *DoctorHandler {
 	return &DoctorHandler{
 		doctorService: doctorService,
 	}

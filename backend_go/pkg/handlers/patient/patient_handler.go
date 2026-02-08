@@ -14,10 +14,10 @@ import (
 )
 
 type PatientHandler struct {
-	patientService *patient.PatientService
+	patientService patient.Service
 }
 
-func NewPatientHandler(patientService *patient.PatientService) *PatientHandler {
+func NewPatientHandler(patientService patient.Service) *PatientHandler {
 	return &PatientHandler{
 		patientService: patientService,
 	}

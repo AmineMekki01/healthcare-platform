@@ -13,10 +13,10 @@ import (
 )
 
 type FeedHandler struct {
-	feedService *feed.FeedService
+	feedService feed.Service
 }
 
-func NewFeedHandler(feedService *feed.FeedService) *FeedHandler {
+func NewFeedHandler(feedService feed.Service) *FeedHandler {
 	return &FeedHandler{
 		feedService: feedService,
 	}

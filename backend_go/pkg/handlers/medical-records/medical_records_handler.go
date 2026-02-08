@@ -19,8 +19,8 @@ import (
 )
 
 type MedicalRecordsHandler struct {
-	medicalRecordsService *medicalRecordsService.MedicalRecordsService
-	historyService        *medicalRecordsService.HistoryService
+	medicalRecordsService medicalRecordsService.MedicalRecordsServiceInterface
+	historyService        medicalRecordsService.HistoryServiceInterface
 	config                *config.Config
 	db                    *pgxpool.Pool
 }

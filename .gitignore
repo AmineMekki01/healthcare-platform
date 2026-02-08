@@ -111,6 +111,7 @@ data/
 logs/
 temp/
 app_documentation/
+backend_go_lang.md
 generate_test_data.py
 SECURITY_AND_COMPLIANCE_PLAN.md
 *.log

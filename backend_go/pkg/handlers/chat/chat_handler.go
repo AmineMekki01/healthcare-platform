@@ -15,7 +15,7 @@ import (
 )
 
 type ChatHandler struct {
-	chatService *chatService.ChatService
+	chatService chatService.Service
 	config      *config.Config
 	wsManager   *utils.WSClientManager
 }

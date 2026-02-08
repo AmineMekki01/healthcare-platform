@@ -13,11 +13,11 @@ import (
 )
 
 type ReceptionistHandler struct {
-	receptionistService *receptionistService.ReceptionistService
+	receptionistService receptionistService.Service
 }
 
 func NewReceptionistHandler(
-	receptionistService *receptionistService.ReceptionistService,
+	receptionistService receptionistService.Service,
 ) *ReceptionistHandler {
 	return &ReceptionistHandler{
 		receptionistService: receptionistService,

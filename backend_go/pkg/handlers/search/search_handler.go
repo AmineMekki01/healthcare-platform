@@ -11,10 +11,10 @@ import (
 )
 
 type SearchHandler struct {
-	searchService *search.SearchService
+	searchService search.Service
 }
 
-func NewSearchHandler(searchService *search.SearchService) *SearchHandler {
+func NewSearchHandler(searchService search.Service) *SearchHandler {
 	return &SearchHandler{
 		searchService: searchService,
 	}

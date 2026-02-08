@@ -16,10 +16,10 @@ import (
 )
 
 type AppointmentHandler struct {
-	appointmentService *appointment.AppointmentService
+	appointmentService appointment.Service
 }
 
-func NewAppointmentHandler(appointmentService *appointment.AppointmentService) *AppointmentHandler {
+func NewAppointmentHandler(appointmentService appointment.Service) *AppointmentHandler {
 	return &AppointmentHandler{
 		appointmentService: appointmentService,
 	}

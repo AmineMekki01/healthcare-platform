@@ -12,10 +12,10 @@ import (
 )
 
 type HealthProfileHandler struct {
-	service *userService.HealthProfileService
+	service userService.HealthProfileServiceInterface
 }
 
-func NewHealthProfileHandler(service *userService.HealthProfileService) *HealthProfileHandler {
+func NewHealthProfileHandler(service userService.HealthProfileServiceInterface) *HealthProfileHandler {
 	return &HealthProfileHandler{service: service}
 }
 
