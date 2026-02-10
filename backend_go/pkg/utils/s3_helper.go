@@ -10,11 +10,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+)
+
+var (
+	s3InitMu        sync.Mutex
+	cachedS3Client  *s3.Client
+	cachedAWSConfig aws.Config
+	awsConfigLoaded bool
 )
 
 func GeneratePresignedURL(presignClient *s3.PresignClient, bucket, key string) (string, error) {
@@ -33,17 +41,31 @@ func GeneratePresignedURL(presignClient *s3.PresignClient, bucket, key string) (
 }
 
 func createS3Client() (*s3.Client, error) {
-	cfg, err := config.LoadDefaultConfig(context.TODO())
-	if err != nil {
-		return nil, fmt.Errorf("failed to load AWS config: %v", err)
+	s3InitMu.Lock()
+	defer s3InitMu.Unlock()
+
+	if cachedS3Client != nil {
+		return cachedS3Client, nil
 	}
 
-	if cfg.Region == "" {
-		return nil, fmt.Errorf("AWS region not found in environment variables, config file, or instance metadata")
+	if !awsConfigLoaded {
+		cfg, err := config.LoadDefaultConfig(context.TODO())
+		if err != nil {
+			return nil, fmt.Errorf("failed to load AWS config: %v", err)
+		}
+		if cfg.Region == "" {
+			return nil, fmt.Errorf("AWS region not found in environment variables, config file, or instance metadata")
+		}
+		cachedAWSConfig = cfg
+		awsConfigLoaded = true
 	}
 
-	s3Client := s3.NewFromConfig(cfg)
-	return s3Client, nil
+	cachedS3Client = s3.NewFromConfig(cachedAWSConfig)
+	return cachedS3Client, nil
+}
+
+func GetS3Client() (*s3.Client, error) {
+	return createS3Client()
 }
 
 func UploadToS3(file multipart.File, handler *multipart.FileHeader, filePath string) error {
@@ -215,14 +237,22 @@ func CopyS3Object(sourceKey, destKey string) error {
 }
 
 func GetAWSConfig() (aws.Config, error) {
+	s3InitMu.Lock()
+	defer s3InitMu.Unlock()
+
+	if awsConfigLoaded {
+		return cachedAWSConfig, nil
+	}
+
 	cfg, err := config.LoadDefaultConfig(context.TODO())
 	if err != nil {
 		return aws.Config{}, fmt.Errorf("failed to load AWS config: %v", err)
 	}
-
 	if cfg.Region == "" {
 		return aws.Config{}, fmt.Errorf("AWS region not found in environment variables, config file, or instance metadata")
 	}
 
+	cachedAWSConfig = cfg
+	awsConfigLoaded = true
 	return cfg, nil
 }

@@ -902,12 +902,10 @@ func (s *MedicalRecordsService) renameS3Folder(oldPath, newPath string) error {
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	prefix := oldPath + "/"
 
-	cfg, err := utils.GetAWSConfig()
+	client, err := utils.GetS3Client()
 	if err != nil {
-		return fmt.Errorf("error getting AWS config: %w", err)
+		return fmt.Errorf("error getting S3 client: %w", err)
 	}
-
-	client := s3.NewFromConfig(cfg)
 
 	resp, err := client.ListObjectsV2(context.TODO(), &s3.ListObjectsV2Input{
 		Bucket: aws.String(bucket),
@@ -1007,12 +1005,10 @@ func (s *MedicalRecordsService) addFilesToZip(zipWriter *zip.Writer, basePath, b
 	normalizedBasePath := filepath.ToSlash(basePath)
 	prefix := strings.TrimSuffix(normalizedBasePath, "/marker.txt")
 
-	cfg, err := utils.GetAWSConfig()
+	client, err := utils.GetS3Client()
 	if err != nil {
-		return fmt.Errorf("error getting AWS config: %w", err)
+		return fmt.Errorf("error getting S3 client: %w", err)
 	}
-
-	client := s3.NewFromConfig(cfg)
 
 	resp, err := client.ListObjectsV2(context.TODO(), &s3.ListObjectsV2Input{
 		Bucket: aws.String(bucket),
