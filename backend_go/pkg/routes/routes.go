@@ -92,7 +92,7 @@ func SetupRoutes(router *gin.Engine, db *pgxpool.Pool, cfg *config.Config) {
 
 		if !wsManager.Add(client) {
 			log.Printf("WS connection limit reached")
-			conn.WriteMessage(websocket.CloseMessage,
+			_ = conn.WriteMessage(websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "too many connections"))
 			conn.Close()
 			return
@@ -202,10 +202,10 @@ func handleWebSocketConnection(client *utils.WSClient, manager *utils.WSClientMa
 		for {
 			message, ok := <-client.Send
 			if !ok {
-				client.Conn.WriteMessage(websocket.CloseMessage, []byte{})
+				_ = client.Conn.WriteMessage(websocket.CloseMessage, []byte{})
 				break
 			}
-			client.Conn.WriteMessage(websocket.TextMessage, message)
+			_ = client.Conn.WriteMessage(websocket.TextMessage, message)
 		}
 	}()
 

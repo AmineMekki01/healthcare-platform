@@ -78,7 +78,6 @@ func (s *SearchService) SearchDoctors(query, specialty, location string, userLat
 	if location != "" {
 		conditions = append(conditions, fmt.Sprintf("location ILIKE $%d", paramIndex))
 		queryParams = append(queryParams, "%"+location+"%")
-		paramIndex++
 	}
 
 	if len(conditions) > 0 {

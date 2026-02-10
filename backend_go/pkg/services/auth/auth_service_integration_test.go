@@ -162,7 +162,7 @@ func TestRequestPasswordReset_Integration_ExistingDoctor(t *testing.T) {
 	err := testDB.CreateTestDoctor(ctx, email, string(hashedPassword), "John", "Reset", true)
 	require.NoError(t, err)
 
-	err = service.RequestPasswordReset(email)
+	_ = service.RequestPasswordReset(email)
 
 	var tokenCount int
 	err = testDB.Pool.QueryRow(ctx,
@@ -182,7 +182,7 @@ func TestRequestPasswordReset_Integration_ExistingPatient(t *testing.T) {
 	err := testDB.CreateTestPatient(ctx, email, string(hashedPassword), "Jane", "Reset", true)
 	require.NoError(t, err)
 
-	err = service.RequestPasswordReset(email)
+	_ = service.RequestPasswordReset(email)
 
 	var tokenCount int
 	err = testDB.Pool.QueryRow(ctx,

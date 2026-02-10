@@ -9,10 +9,10 @@ import (
 )
 
 type CommunityHandler struct {
-	service *community.CommunityService
+	service community.Service
 }
 
-func NewCommunityHandler(service *community.CommunityService) *CommunityHandler {
+func NewCommunityHandler(service community.Service) *CommunityHandler {
 	return &CommunityHandler{service: service}
 }
 

@@ -735,7 +735,7 @@ func createTables(conn *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin schema transaction: %v", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	for _, query := range sqlQueries {
 		_, err := tx.Exec(ctx, query)

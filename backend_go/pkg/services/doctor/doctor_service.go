@@ -222,6 +222,7 @@ func (s *DoctorService) generateDoctorAvailability(doctorID uuid.UUID) error {
 						doctorID, weekday, slot, slot.Add(time.Duration(slotDuration)*time.Minute), slotDuration)
 					if err != nil {
 						log.Printf("Error inserting availability slot: %v", err)
+						return err
 					}
 				}
 			}
@@ -385,8 +386,7 @@ func (s *DoctorService) GetDoctorByID(doctorID string) (*models.Doctor, error) {
 	doctor.AcceptedInsurances, _ = s.getDoctorInsuranceProviders(doctorUUID)
 	doctor.AcceptedInsuranceCodes, _ = s.getDoctorInsuranceCodes(doctorUUID)
 
-	var doctorIDStr string
-	doctorIDStr = doctor.DoctorID.String()
+	doctorIDStr := doctor.DoctorID.String()
 	doctor.ProfilePictureURL, _ = utils.GetUserImage(doctorIDStr, "doctor", context.Background(), s.db)
 
 	return &doctor, nil
@@ -524,7 +524,6 @@ func (s *DoctorService) SearchDoctorsWithSortAndFilters(query, specialty, locati
 	if len(insuranceCodes) > 0 {
 		conditions = append(conditions, fmt.Sprintf("EXISTS (SELECT 1 FROM doctor_insurance_providers dip JOIN insurance_providers ip ON ip.provider_id = dip.provider_id WHERE dip.doctor_id = d.doctor_id AND ip.is_active = true AND ip.code = ANY($%d))", paramIndex))
 		queryParams = append(queryParams, insuranceCodes)
-		paramIndex++
 	}
 
 	if len(conditions) > 0 {
@@ -587,8 +586,7 @@ func (s *DoctorService) SearchDoctorsWithSortAndFilters(query, specialty, locati
 			dt := nextEnd.Time
 			doctor.NextAvailableSlotEnd = &dt
 		}
-		var doctorIDStr string
-		doctorIDStr = doctor.DoctorID.String()
+		doctorIDStr := doctor.DoctorID.String()
 		doctor.ProfilePictureURL, _ = utils.GetUserImage(doctorIDStr, "doctor", context.Background(), s.db)
 		doctors = append(doctors, doctor)
 	}

@@ -15,7 +15,7 @@ import (
 )
 
 type ShareHandler struct {
-	shareService *shareService.ShareService
+	shareService shareService.ShareServiceInterface
 	config       *config.Config
 	db           *pgxpool.Pool
 }
@@ -40,9 +40,10 @@ func (h *ShareHandler) ListDoctors(c *gin.Context) {
 		doctors []models.Doctor
 		err     error
 	)
-	if callerUserType == "patient" {
+	switch callerUserType {
+	case "patient":
 		doctors, err = h.shareService.ListDoctorsForPatient(callerUserID.(string))
-	} else if callerUserType == "receptionist" {
+	case "receptionist":
 		var assignedDoctorID sql.NullString
 		err := h.db.QueryRow(context.Background(), "SELECT assigned_doctor_id FROM receptionists WHERE receptionist_id = $1", callerUserID.(string)).Scan(&assignedDoctorID)
 		if err != nil {
@@ -66,7 +67,7 @@ func (h *ShareHandler) ListDoctors(c *gin.Context) {
 			return
 		}
 		doctors = []models.Doctor{*doctor}
-	} else {
+	default:
 		doctors, err = h.shareService.ListDoctors()
 	}
 	if err != nil {

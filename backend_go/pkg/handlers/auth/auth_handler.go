@@ -27,10 +27,10 @@ import (
 )
 
 type AuthHandler struct {
-	authService         *authService.AuthService
-	doctorService       *doctor.DoctorService
-	patientService      *patient.PatientService
-	receptionistService *receptionist.ReceptionistService
+	authService         authService.Service
+	doctorService       doctor.Service
+	patientService      patient.Service
+	receptionistService receptionist.Service
 	cfg                 *config.Config
 	db                  *pgxpool.Pool
 }

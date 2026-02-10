@@ -95,7 +95,7 @@ func (s *MedicalRecordsService) CreateFolder(fileFolder *models.FileFolder) erro
 	if err != nil {
 		return fmt.Errorf("could not begin transaction: %v", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	_, err = tx.Exec(context.Background(),
 		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, user_id, user_type, parent_id, size, extension, path, folder_type, category, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
@@ -225,7 +225,7 @@ func (s *MedicalRecordsService) DownloadMultipleFiles(fileIDs []string) (io.Read
 	}
 	defer conn.Release()
 
-	var files []models.FileFolder
+	files := make([]models.FileFolder, 0, len(fileIDs))
 	for _, fileID := range fileIDs {
 		var file models.FileFolder
 		var ext *string
@@ -265,7 +265,7 @@ func (s *MedicalRecordsService) DeleteFolderAndContents(folderID string) error {
 	if err != nil {
 		return fmt.Errorf("could not begin transaction: %v", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	cteQuery := `
 		WITH RECURSIVE subfolders AS (
@@ -325,7 +325,7 @@ func (s *MedicalRecordsService) RenameFileOrFolder(id, newName string) error {
 	if err != nil {
 		return fmt.Errorf("could not begin transaction: %v", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var oldPath, itemType, oldName, userID, userType string
 	err = tx.QueryRow(context.Background(),

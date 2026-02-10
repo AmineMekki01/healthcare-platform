@@ -11,10 +11,10 @@ import (
 )
 
 type SettingsHandler struct {
-	settingsService *services.SettingsService
+	settingsService services.SettingsServiceInterface
 }
 
-func NewSettingsHandler(settingsService *services.SettingsService) *SettingsHandler {
+func NewSettingsHandler(settingsService services.SettingsServiceInterface) *SettingsHandler {
 	return &SettingsHandler{
 		settingsService: settingsService,
 	}

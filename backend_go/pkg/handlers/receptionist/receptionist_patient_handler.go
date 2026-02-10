@@ -12,11 +12,11 @@ import (
 )
 
 type ReceptionistPatientHandler struct {
-	receptionistPatientService *receptionistService.ReceptionistPatientService
+	receptionistPatientService receptionistService.ReceptionistPatientServiceInterface
 }
 
 func NewReceptionistPatientHandler(
-	receptionistPatientService *receptionistService.ReceptionistPatientService,
+	receptionistPatientService receptionistService.ReceptionistPatientServiceInterface,
 ) *ReceptionistPatientHandler {
 	return &ReceptionistPatientHandler{
 		receptionistPatientService: receptionistPatientService,

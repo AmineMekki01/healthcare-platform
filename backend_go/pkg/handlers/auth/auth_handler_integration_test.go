@@ -28,6 +28,9 @@ var (
 )
 
 func setupHandlerIntegrationTest(t *testing.T) (*AuthHandler, context.Context, func()) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
 	if testDB == nil {
 		var err error
 		testDB, err = testhelpers.SetupLocalTestDatabase(context.Background())
@@ -748,7 +751,7 @@ func TestUpdatePassword_Integration_PasswordWithSpecialChars(t *testing.T) {
 		"Pass\nword123",
 		"Pass\tword123",
 		"Pass word123",
-		"­ƒöÆPassword123",
+		"\u00ad\u0192\u00c6Password123",
 	}
 
 	for i, password := range testPasswords {
@@ -1315,8 +1318,8 @@ func TestRegistration_Integration_SpecialCharactersInFields(t *testing.T) {
 	}{
 		{"SQL injection in email", "Email", "admin'--@test.com"},
 		{"XSS in firstName", "FirstName", "<script>alert('xss')</script>"},
-		{"Unicode in lastName", "LastName", "Jos├®"},
-		{"Emoji in bio", "Bio", "Great doctor! ­ƒÿè"},
+		{"Unicode in lastName", "LastName", "Jos\u00e9"},
+		{"Emoji in bio", "Bio", "Great doctor! \u00ad\u0192\u00c8"},
 		{"HTML in specialty", "Specialty", "<b>Cardiology</b>"},
 	}
 
@@ -2071,7 +2074,7 @@ func TestRegisterPatient_Integration_OptionalBioField(t *testing.T) {
 		},
 		{
 			name: "Bio with special characters",
-			bio:  "I love ÔØñ´©Å staying healthy! ­ƒÅâÔÇìÔÖÇ´©Å",
+			bio:  "I love ÔØñ´©Å staying healthy! \u00ad\u0192\u00c6\u00e5\u00e2\u00d4\u00c7\u00ec\u00d4\u00d6\u00c7\u00b4\u00c9\u00c5",
 		},
 		{
 			name: "Empty bio",

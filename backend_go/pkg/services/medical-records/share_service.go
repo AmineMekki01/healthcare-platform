@@ -157,11 +157,12 @@ func (s *ShareService) ShareItems(req models.ShareRequest) error {
 func (s *ShareService) copyFileOrFolder(item models.FileFolder, req models.ShareRequest) error {
 	var sharerName string
 	var query string
-	if req.UserType == "patient" {
+	switch req.UserType {
+	case "patient":
 		query = "SELECT CONCAT(first_name, ' ', last_name) as sharer_name FROM patient_info WHERE patient_id = $1"
-	} else if req.UserType == "receptionist" {
+	case "receptionist":
 		query = "SELECT CONCAT(first_name, ' ', last_name) as sharer_name FROM receptionists WHERE receptionist_id = $1"
-	} else {
+	default:
 		query = "SELECT CONCAT(first_name, ' ', last_name) as sharer_name FROM doctor_info WHERE doctor_id = $1"
 	}
 

@@ -14,11 +14,11 @@ import (
 )
 
 type CalendarHandler struct {
-	calendarService *calendar.CalendarService
-	holidayService  *calendar.HolidayService
+	calendarService calendar.CalendarServiceInterface
+	holidayService  calendar.HolidayServiceInterface
 }
 
-func NewCalendarHandler(calendarService *calendar.CalendarService, holidayService *calendar.HolidayService) *CalendarHandler {
+func NewCalendarHandler(calendarService calendar.CalendarServiceInterface, holidayService calendar.HolidayServiceInterface) *CalendarHandler {
 	return &CalendarHandler{
 		calendarService: calendarService,
 		holidayService:  holidayService,

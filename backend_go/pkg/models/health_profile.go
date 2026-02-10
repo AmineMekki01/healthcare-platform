@@ -39,10 +39,10 @@ func (fd *FlexibleDate) UnmarshalJSON(b []byte) error {
 }
 
 func (fd FlexibleDate) MarshalJSON() ([]byte, error) {
-	if fd.Time.IsZero() {
+	if fd.IsZero() {
 		return []byte("null"), nil
 	}
-	return json.Marshal(fd.Time.Format("2006-01-02"))
+	return json.Marshal(fd.Format("2006-01-02"))
 }
 
 type UserHealthProfile struct {

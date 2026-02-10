@@ -1,0 +1,36 @@
+run:
+  timeout: 5m
+  modules-download-mode: readonly
+
+linters:
+  disable-all: true
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gofmt
+    - goimports
+
+linters-settings:
+  goimports:
+    local-prefixes: github.com/AmineMekki01/healthcare_management_platform
+
+issues:
+  max-issues-per-linter: 50
+  max-same-issues: 3
+
+  exclude-dirs:
+    - third_party
+    - builtin
+    - examples
+
+  exclude-rules:
+    - path: _test\.go
+      linters:
+        - errcheck
+        - unused
+    - linters:
+        - govet
+      text: 'shadow: declaration of "err"'

@@ -40,7 +40,7 @@ func (s *CalendarService) MigrateLegacyDoctorExceptionsToCalendarEvents() error 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	query := `
 		INSERT INTO doctor_calendar_events (
@@ -535,14 +535,14 @@ func (s *CalendarService) CheckAvailability(doctorID uuid.UUID, startTime time.T
 	}
 
 	if len(conflicts) > 0 {
-		result.Suggestion = s.findNextAvailableSlot(doctorID, endTime, duration)
+		result.Suggestion = s.findNextAvailableSlot(doctorID, endTime)
 	}
 
 	return result, nil
 }
 
 // findNextAvailableSlot finds the next available time slot
-func (s *CalendarService) findNextAvailableSlot(doctorID uuid.UUID, afterTime time.Time, duration int) string {
+func (s *CalendarService) findNextAvailableSlot(doctorID uuid.UUID, afterTime time.Time) string {
 	var next time.Time
 	if err := s.db.QueryRow(context.Background(),
 		`SELECT availability_start

@@ -12,7 +12,7 @@ import (
 )
 
 type FollowHandler struct {
-	followService *followService.FollowService
+	followService followService.Service
 	config        *config.Config
 }
 

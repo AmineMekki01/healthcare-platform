@@ -16,10 +16,10 @@ import (
 )
 
 type AppointmentHandler struct {
-	appointmentService *appointment.AppointmentService
+	appointmentService appointment.Service
 }
 
-func NewAppointmentHandler(appointmentService *appointment.AppointmentService) *AppointmentHandler {
+func NewAppointmentHandler(appointmentService appointment.Service) *AppointmentHandler {
 	return &AppointmentHandler{
 		appointmentService: appointmentService,
 	}
@@ -512,12 +512,13 @@ func (h *AppointmentHandler) GetReports(c *gin.Context) {
 		return
 	}
 
-	if callerUserType == "doctor" {
+	switch callerUserType {
+	case "doctor":
 		if callerUserID != userID {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 			return
 		}
-	} else if callerUserType == "receptionist" {
+	case "receptionist":
 		assignedDoctorID, err := h.appointmentService.GetAssignedDoctorIDForReceptionist(callerUserID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify assignment"})
@@ -527,7 +528,7 @@ func (h *AppointmentHandler) GetReports(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 			return
 		}
-	} else {
+	default:
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 		return
 	}
@@ -557,12 +558,13 @@ func (h *AppointmentHandler) GetReport(c *gin.Context) {
 	}
 
 	doctorID := report.DoctorID.String()
-	if callerUserType == "doctor" {
+	switch callerUserType {
+	case "doctor":
 		if callerUserID != doctorID {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 			return
 		}
-	} else if callerUserType == "receptionist" {
+	case "receptionist":
 		assignedDoctorID, err := h.appointmentService.GetAssignedDoctorIDForReceptionist(callerUserID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify assignment"})
@@ -572,7 +574,7 @@ func (h *AppointmentHandler) GetReport(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 			return
 		}
-	} else {
+	default:
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
 		return
 	}

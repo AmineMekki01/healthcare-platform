@@ -63,7 +63,7 @@ func (s *FollowService) UnfollowDoctor(doctorID, followerID, followerType string
 	}
 	defer func() {
 		if err != nil {
-			tx.Rollback(context.Background())
+			_ = tx.Rollback(context.Background())
 			return
 		}
 		if cmErr := tx.Commit(context.Background()); cmErr != nil {
