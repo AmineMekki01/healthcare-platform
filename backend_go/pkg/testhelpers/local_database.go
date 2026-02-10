@@ -49,22 +49,10 @@ func testDatabaseConnString() string {
 	}
 
 	host := strings.TrimSpace(os.Getenv("POSTGRES_HOST"))
-	if host == "" {
-		host = "localhost"
-	}
 	port := strings.TrimSpace(os.Getenv("POSTGRES_PORT"))
-	if port == "" {
-		port = "5432"
-	}
 	user := strings.TrimSpace(os.Getenv("POSTGRES_USER"))
-	if user == "" {
-		user = "postgres"
-	}
 	password := os.Getenv("POSTGRES_PASSWORD")
 	dbName := strings.TrimSpace(os.Getenv("POSTGRES_DB"))
-	if dbName == "" {
-		dbName = "tbibi_app"
-	}
 
 	u := &url.URL{
 		Scheme: "postgres",

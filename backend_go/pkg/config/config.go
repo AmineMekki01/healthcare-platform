@@ -41,13 +41,13 @@ func Load() *Config {
 	}
 
 	return &Config{
-		DatabaseHost:        getEnv("DATABASE_HOST", ""),
-		DatabasePort:        getEnv("DATABASE_PORT", ""),
-		DatabaseUser:        getEnv("DATABASE_USER", ""),
-		DatabasePassword:    getEnv("DATABASE_PASSWORD", ""),
-		DatabaseName:        getEnv("DATABASE_NAME", ""),
-		DatabaseSSLMode:     getEnv("DATABASE_SSLMODE", ""),
-		DatabaseAutoMigrate: getEnvBool("DATABASE_AUTO_MIGRATE", false),
+		DatabaseHost:        getEnv("POSTGRES_HOST", ""),
+		DatabasePort:        getEnv("POSTGRES_PORT", ""),
+		DatabaseUser:        getEnv("POSTGRES_USER", ""),
+		DatabasePassword:    getEnv("POSTGRES_PASSWORD", ""),
+		DatabaseName:        getEnv("POSTGRES_DB", ""),
+		DatabaseSSLMode:     getEnv("POSTGRES_SSLMODE", ""),
+		DatabaseAutoMigrate: getEnvBool("POSTGRES_AUTO_MIGRATE", false),
 
 		ServerPort: getEnv("SERVER_PORT", ""),
 
