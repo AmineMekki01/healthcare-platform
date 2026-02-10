@@ -370,18 +370,11 @@ func (h *ChatHandler) handleWebSocketMessages(client *utils.WSClient) {
 func (h *ChatHandler) handleWebSocketWrites(client *utils.WSClient) {
 	defer client.Conn.Close()
 
-	for {
-		select {
-		case message, ok := <-client.Send:
-			if !ok {
-				client.Conn.WriteMessage(1, []byte{})
-				return
-			}
-
-			if err := client.Conn.WriteMessage(1, message); err != nil {
-				log.Printf("WebSocket write error: %v", err)
-				return
-			}
+	for message := range client.Send {
+		if err := client.Conn.WriteMessage(1, message); err != nil {
+			log.Printf("WebSocket write error: %v", err)
+			return
 		}
 	}
+	_ = client.Conn.WriteMessage(1, []byte{})
 }

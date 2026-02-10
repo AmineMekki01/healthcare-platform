@@ -1,4 +1,4 @@
-﻿package appointment
+package appointment
 
 import (
 	"bytes"
@@ -29,6 +29,9 @@ var (
 )
 
 func setupHandlerTest(t *testing.T) (*AppointmentHandler, context.Context, func()) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
 	if testDB == nil {
 		var err error
 		testDB, err = testhelpers.SetupLocalTestDatabase(context.Background())

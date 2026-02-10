@@ -103,7 +103,7 @@ func (s *ReceptionistService) RegisterReceptionist(req models.ReceptionistRegist
 	if err != nil {
 		return nil, fmt.Errorf("database transaction error: %v", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	receptionistID := uuid.New()
 	if req.ReceptionistID != "" {
@@ -805,11 +805,12 @@ func (s *ReceptionistService) RespondToHiringProposal(receptionistID, proposalID
 	}
 
 	newStatus := ""
-	if action == "accept" {
+	switch action {
+	case "accept":
 		newStatus = "accepted"
-	} else if action == "reject" {
+	case "reject":
 		newStatus = "rejected"
-	} else {
+	default:
 		return nil, fmt.Errorf("invalid action")
 	}
 
@@ -817,7 +818,7 @@ func (s *ReceptionistService) RespondToHiringProposal(receptionistID, proposalID
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var doctorID uuid.UUID
 	var proposalReceptionistID uuid.UUID

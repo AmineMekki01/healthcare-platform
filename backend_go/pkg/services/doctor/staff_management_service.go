@@ -457,7 +457,7 @@ func (s *DoctorService) HireReceptionist(doctorID, receptionistID string, messag
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	lockKey := fmt.Sprintf("hire:%s:%s", doctorUUID.String(), receptionistUUID.String())
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", lockKey); err != nil {
@@ -654,7 +654,7 @@ func (s *DoctorService) WithdrawHiringProposal(doctorID, proposalID string) (map
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var receptionistID uuid.UUID
 	var status string
@@ -812,7 +812,11 @@ func (s *DoctorService) DismissReceptionist(doctorID, receptionistID, reason str
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(context.Background())
+	defer func() {
+		if err := tx.Rollback(context.Background()); err != nil {
+			log.Printf("Error rolling back transaction: %v", err)
+		}
+	}()
 
 	result, err := tx.Exec(
 		context.Background(),

@@ -1,7 +1,8 @@
-﻿package appointment
+package appointment
 
 import (
 	"context"
+	"flag"
 	"log"
 	"os"
 	"testing"
@@ -26,6 +27,13 @@ func strPtr(s string) *string {
 }
 
 func TestMain(m *testing.M) {
+	if !flag.Parsed() {
+		flag.Parse()
+	}
+	if testing.Short() {
+		os.Exit(0)
+	}
+
 	ctx := context.Background()
 	var err error
 
@@ -425,8 +433,8 @@ func TestGetReservations_DifferentTimezones(t *testing.T) {
 	}
 	testService.CreateReservation(reservation)
 
-	reservationsUTC, err := testService.GetReservations(patientID, "patient", "UTC")
-	reservationsEST, err := testService.GetReservations(patientID, "patient", "America/New_York")
+	reservationsUTC, _ := testService.GetReservations(patientID, "patient", "UTC")
+	reservationsEST, _ := testService.GetReservations(patientID, "patient", "America/New_York")
 
 	assert.NotNil(t, reservationsUTC)
 	assert.NotNil(t, reservationsEST)

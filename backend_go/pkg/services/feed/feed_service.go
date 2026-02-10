@@ -308,8 +308,7 @@ func (s *FeedService) GetFeed(userType, userID, specialty, searchQuery string) (
 			return nil, err
 		}
 
-		var doctorIDStr string
-		doctorIDStr = post.DoctorID.String()
+		doctorIDStr := post.DoctorID.String()
 		post.DoctorAvatar, _ = utils.GetUserImage(doctorIDStr, "doctor", context.Background(), s.db)
 		post.ImageURL = s.getPostImageURL(post.ImageKey)
 		posts = append(posts, post)
@@ -372,8 +371,7 @@ func (s *FeedService) GetPostByID(postID, userID uuid.UUID, userType string) (*m
 		return nil, err
 	}
 
-	var doctorIDStr string
-	doctorIDStr = post.DoctorID.String()
+	doctorIDStr := post.DoctorID.String()
 	post.DoctorAvatar, _ = utils.GetUserImage(doctorIDStr, "doctor", context.Background(), s.db)
 	post.ImageURL = s.getPostImageURL(post.ImageKey)
 
@@ -464,7 +462,7 @@ func (s *FeedService) DeleteDoctorPost(postID string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	_, err = tx.Exec(context.Background(), `
 		DELETE FROM likes WHERE post_id = $1

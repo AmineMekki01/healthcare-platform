@@ -197,7 +197,7 @@ func (s *AppointmentService) GetAvailabilities(doctorId, day, currentTime string
 
 	dayEnd := dayStart.AddDate(0, 0, 1)
 
-	var currentTimeValue interface{} = currentTime
+	var currentTimeValue interface{}
 	if parsed, err := time.Parse(time.RFC3339Nano, currentTime); err == nil {
 		currentTimeValue = parsed.In(loc)
 	} else if parsed, err := time.Parse(time.RFC3339, currentTime); err == nil {
@@ -403,7 +403,7 @@ func (s *AppointmentService) GetWeeklySchedule(doctorId string, rangeStart, rang
 	}
 
 	weekdays := []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
-	var weeklySchedule []models.WeeklyScheduleEntry
+	weeklySchedule := make([]models.WeeklyScheduleEntry, 0, len(weekdays))
 
 	for _, day := range weekdays {
 		md, exists := dayMap[day]
@@ -514,7 +514,7 @@ func (s *AppointmentService) CreateReservation(reservation models.Reservation) e
 		log.Printf("Error starting transaction: %v", err)
 		return fmt.Errorf("failed to begin transaction: %v", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	_, err = tx.Exec(context.Background(),
 		"INSERT INTO appointments (appointment_id, appointment_start, appointment_end, doctor_id, patient_id, title, notes, is_doctor_patient) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -550,7 +550,8 @@ func (s *AppointmentService) CreateReservation(reservation models.Reservation) e
 func (s *AppointmentService) GetAppointmentStatistics(userID string, userType string) (map[string]int, error) {
 	var asDoctorCount, asPatientCount int
 
-	if userType == "patient" {
+	switch userType {
+	case "patient":
 		err := s.db.QueryRow(context.Background(),
 			`SELECT COUNT(*) FROM appointments WHERE patient_id = $1 AND NOT canceled`,
 			userID).Scan(&asPatientCount)
@@ -559,7 +560,7 @@ func (s *AppointmentService) GetAppointmentStatistics(userID string, userType st
 			return nil, fmt.Errorf("error fetching patient statistics")
 		}
 		asDoctorCount = 0
-	} else if userType == "doctor" {
+	case "doctor":
 		err := s.db.QueryRow(context.Background(),
 			`SELECT COUNT(*) FROM appointments WHERE doctor_id = $1 AND NOT canceled`,
 			userID).Scan(&asDoctorCount)
@@ -575,6 +576,8 @@ func (s *AppointmentService) GetAppointmentStatistics(userID string, userType st
 			log.Printf("Error fetching doctor-as-patient appointment statistics: %v", err)
 			return nil, fmt.Errorf("error fetching doctor-as-patient statistics")
 		}
+	default:
+		return nil, fmt.Errorf("invalid user type")
 	}
 
 	stats := map[string]int{
@@ -597,20 +600,22 @@ func (s *AppointmentService) GetReservationsWithViewAs(userID, userType, timezon
 
 	var reservations []models.Reservation
 
-	if userType == "patient" {
+	switch userType {
+	case "patient":
 		reservations = s.getPatientReservations(userID, timezone)
-	} else if userType == "receptionist" {
-		if viewAs == "patient" {
-			reservations = s.getReceptionistReservationsAsPatient(userID, timezone)
+	case "receptionist":
+		if viewAs == "receptionist" {
+			reservations = s.getReceptionistReservationsAsReceptionist(userID, timezone)
 		} else {
 			reservations = s.getReceptionistReservationsAsReceptionist(userID, timezone)
 		}
-	} else if userType == "doctor" {
-		if viewAs == "patient" {
+	case "doctor":
+		switch viewAs {
+		case "patient":
 			reservations = s.getDoctorReservationsAsPatient(userID, timezone)
-		} else if viewAs == "doctor" {
+		case "doctor":
 			reservations = s.getDoctorReservationsAsDoctor(userID, timezone)
-		} else {
+		default:
 			doctorReservations := s.getDoctorReservationsAsDoctor(userID, timezone)
 			patientReservations := s.getDoctorReservationsAsPatient(userID, timezone)
 			reservations = append(doctorReservations, patientReservations...)
@@ -618,87 +623,6 @@ func (s *AppointmentService) GetReservationsWithViewAs(userID, userType, timezon
 	}
 	log.Println("Reservations:", reservations)
 	return reservations, nil
-}
-
-func (s *AppointmentService) getReceptionistReservationsAsPatient(userID, timezone string) []models.Reservation {
-	_ = timezone
-	query := `
-		SELECT 
-			appointments.appointment_id,
-			appointments.appointment_start,
-			appointments.appointment_end,
-			doctor_info.first_name AS doctor_first_name,
-			COALESCE(doctor_info.first_name_ar, '') AS doctor_first_name_ar,
-			doctor_info.last_name AS doctor_last_name,
-			COALESCE(doctor_info.last_name_ar, '') AS doctor_last_name_ar,
-			doctor_info.specialty_code,
-			receptionists.first_name AS patient_first_name,
-			COALESCE(receptionists.first_name_ar, '') AS patient_first_name_ar,
-			receptionists.last_name AS patient_last_name,
-			COALESCE(receptionists.last_name_ar, '') AS patient_last_name_ar,
-			NULL::int AS age,
-			receptionists.receptionist_id AS patient_id,
-			doctor_info.doctor_id,
-			appointments.is_doctor_patient,
-			appointments.canceled,
-			appointments.canceled_by,
-			appointments.cancellation_reason,
-			appointments.cancellation_timestamp,
-			CASE WHEN medical_reports.report_id IS NOT NULL THEN true ELSE false END AS report_exists
-		FROM 
-			appointments
-		JOIN
-			doctor_info ON appointments.doctor_id = doctor_info.doctor_id
-		JOIN
-			receptionists ON appointments.patient_id = receptionists.receptionist_id
-		LEFT JOIN
-			medical_reports ON appointments.appointment_id = medical_reports.appointment_id
-		WHERE
-			appointments.patient_id = $1;
-	`
-
-	rows, err := s.db.Query(context.Background(), query, userID)
-	if err != nil {
-		log.Println("Query Error:", err)
-		return []models.Reservation{}
-	}
-	defer rows.Close()
-
-	var reservations []models.Reservation
-	for rows.Next() {
-		var r models.Reservation
-		err := rows.Scan(
-			&r.AppointmentID,
-			&r.AppointmentStart,
-			&r.AppointmentEnd,
-			&r.DoctorFirstName,
-			&r.DoctorFirstNameAr,
-			&r.DoctorLastName,
-			&r.DoctorLastNameAr,
-			&r.Specialty,
-			&r.PatientFirstName,
-			&r.PatientFirstNameAr,
-			&r.PatientLastName,
-			&r.PatientLastNameAr,
-			&r.Age,
-			&r.PatientID,
-			&r.DoctorID,
-			&r.IsDoctorPatient,
-			&r.Canceled,
-			&r.CanceledBy,
-			&r.CancellationReason,
-			&r.CancellationTimestamp,
-			&r.ReportExists,
-		)
-		if err != nil {
-			log.Println("Row Scan Error:", err)
-			continue
-		}
-		s.normalizeReservationTimesToMorocco(&r)
-
-		reservations = append(reservations, r)
-	}
-	return reservations
 }
 
 func (s *AppointmentService) getReceptionistReservationsAsReceptionist(receptionistID, timezone string) []models.Reservation {
@@ -1066,7 +990,7 @@ func (s *AppointmentService) CancelAppointment(appointmentID uuid.UUID, canceled
 		log.Println("Transaction Error:", err)
 		return fmt.Errorf("failed to begin transaction")
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	_, err = tx.Exec(context.Background(), sqlQuery, canceledBy, cancellationReason, appointmentID)
 	if err != nil {
@@ -1176,7 +1100,7 @@ func (s *AppointmentService) CreateReport(report models.MedicalReport) (*models.
 		log.Println("Failed to begin transaction:", err)
 		return nil, fmt.Errorf("failed to begin transaction")
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	if report.ReferralDoctorID == nil && strings.TrimSpace(report.ReferralDoctorName) != "" {
 		resolved, err := s.resolveReferralDoctorByNameTx(context.Background(), tx, report.ReferralDoctorName)
@@ -1401,12 +1325,9 @@ func (s *AppointmentService) GetReports(userID, year, month, day, patientName, d
 	if year != "" {
 		query += fmt.Sprintf(" AND EXTRACT(YEAR FROM mr.created_at) = $%d", argCount)
 		args = append(args, year)
-		argCount++
-
 		if month != "" {
-			query += fmt.Sprintf(" AND EXTRACT(MONTH FROM mr.created_at) = $%d", argCount)
+			query += fmt.Sprintf(" AND EXTRACT(MONTH FROM mr.created_at) = $%d", argCount+1)
 			args = append(args, month)
-			argCount++
 
 			if day != "" {
 				query += fmt.Sprintf(" AND EXTRACT(DAY FROM mr.created_at) = $%d", argCount)
@@ -1429,7 +1350,6 @@ func (s *AppointmentService) GetReports(userID, year, month, day, patientName, d
 	if referralDoctor != "" {
 		query += fmt.Sprintf(" AND LOWER(referral_doctor_name) LIKE $%d", argCount)
 		args = append(args, "%"+strings.ToLower(referralDoctor)+"%")
-		argCount++
 	}
 
 	query += " ORDER BY mr.created_at DESC"
@@ -1735,9 +1655,10 @@ func (s *AppointmentService) SearchDoctorsForReferral(searchQuery, specialty str
 func (s *AppointmentService) GetReservationsCount(userID, userType, appointmentType string) (map[string]int, error) {
 	var asDoctorCount, asPatientCount int
 
-	if userType == "patient" {
+	switch userType {
+	case "patient":
 		asPatientCount = s.getPatientReservationsCount(userID, appointmentType)
-	} else if userType == "doctor" {
+	case "doctor":
 		asDoctorCount = s.getDoctorReservationsAsDoctorCount(userID, appointmentType)
 		asPatientCount = s.getDoctorReservationsAsPatientCount(userID, appointmentType)
 	}
@@ -1955,7 +1876,7 @@ func (s *AppointmentService) UpdateReport(reportID string, updateData models.Med
 		log.Printf("Failed to begin transaction: %v", err)
 		return fmt.Errorf("failed to begin transaction")
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	if updateData.ReferralDoctorID == nil && strings.TrimSpace(updateData.ReferralDoctorName) != "" {
 		resolved, err := s.resolveReferralDoctorByNameTx(context.Background(), tx, updateData.ReferralDoctorName)

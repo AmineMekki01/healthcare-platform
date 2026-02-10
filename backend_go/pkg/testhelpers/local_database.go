@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
+	"net/url"
+	"os"
 	"strings"
 
 	"github.com/jackc/pgx/v4"
@@ -40,8 +43,51 @@ func (db *LocalTestDatabase) AcquireTestLock(ctx context.Context) (func(), error
 	return unlock, nil
 }
 
+func testDatabaseConnString() string {
+	if databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); databaseURL != "" {
+		return databaseURL
+	}
+
+	host := strings.TrimSpace(os.Getenv("POSTGRES_HOST"))
+	if host == "" {
+		host = "localhost"
+	}
+	port := strings.TrimSpace(os.Getenv("POSTGRES_PORT"))
+	if port == "" {
+		port = "5432"
+	}
+	user := strings.TrimSpace(os.Getenv("POSTGRES_USER"))
+	if user == "" {
+		user = "postgres"
+	}
+	password := os.Getenv("POSTGRES_PASSWORD")
+	dbName := strings.TrimSpace(os.Getenv("POSTGRES_DB"))
+	if dbName == "" {
+		dbName = "tbibi_app"
+	}
+
+	u := &url.URL{
+		Scheme: "postgres",
+		Host:   net.JoinHostPort(host, port),
+		Path:   dbName,
+	}
+	if password != "" {
+		u.User = url.UserPassword(user, password)
+	} else {
+		u.User = url.User(user)
+	}
+
+	q := u.Query()
+	if q.Get("sslmode") == "" {
+		q.Set("sslmode", "disable")
+	}
+	u.RawQuery = q.Encode()
+
+	return u.String()
+}
+
 func SetupLocalTestDatabase(ctx context.Context) (*LocalTestDatabase, error) {
-	connStr := "postgres://postgres:postgres@localhost:5432/tbibi_app?sslmode=disable"
+	connStr := testDatabaseConnString()
 
 	config, err := pgxpool.ParseConfig(connStr)
 	if err != nil {
@@ -322,6 +368,52 @@ func SetupLocalTestDatabase(ctx context.Context) (*LocalTestDatabase, error) {
 
 	_, _ = pool.Exec(ctx, `ALTER TABLE tbibi_test.doctor_info ADD COLUMN IF NOT EXISTS specialty_code VARCHAR(100)`)
 
+	_, _ = pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS tbibi_test.receptionist_hiring_proposals (
+		proposal_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+		doctor_id UUID NOT NULL REFERENCES tbibi_test.doctor_info(doctor_id),
+		receptionist_id UUID NOT NULL REFERENCES tbibi_test.receptionists(receptionist_id),
+		status VARCHAR(50) NOT NULL DEFAULT 'sent',
+		initial_message TEXT,
+		created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+		updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+	)`)
+
+	_, _ = pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS tbibi_test.receptionist_experiences (
+		experience_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+		receptionist_id UUID NOT NULL REFERENCES tbibi_test.receptionists(receptionist_id) ON DELETE CASCADE,
+		organization_name VARCHAR(255) NOT NULL,
+		position_title VARCHAR(255) NOT NULL,
+		start_date DATE NOT NULL,
+		end_date DATE,
+		location TEXT,
+		description TEXT,
+		created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+		updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+	)`)
+
+	_, _ = pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS tbibi_test.auth_sessions (
+		id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
+		user_id uuid NOT NULL,
+		user_type VARCHAR(50) NOT NULL,
+		token_hash VARCHAR(255) NOT NULL,
+		created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+		last_used_at TIMESTAMP WITH TIME ZONE,
+		expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+		revoked_at TIMESTAMP WITH TIME ZONE,
+		ip_address VARCHAR(64),
+		user_agent TEXT,
+		CONSTRAINT auth_sessions_token_hash_unique UNIQUE (token_hash)
+	)`)
+
+	_, _ = pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS tbibi_test.verification_tokens (
+		id SERIAL PRIMARY KEY,
+		email VARCHAR(255) NOT NULL,
+		token TEXT NOT NULL UNIQUE,
+		type VARCHAR(50) NOT NULL,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		expires_at TIMESTAMP DEFAULT (CURRENT_TIMESTAMP + INTERVAL '24 hours')
+	)`)
+
 	testDB := &LocalTestDatabase{
 		Pool:    pool,
 		ConnStr: connStr,
@@ -339,6 +431,8 @@ func (db *LocalTestDatabase) CleanupTables(ctx context.Context) error {
 		"medical_reports",
 		"appointments",
 		"availabilities",
+		"receptionist_hiring_proposals",
+		"receptionist_experiences",
 		"receptionists",
 		"patient_info",
 		"doctor_info",
@@ -373,11 +467,12 @@ func (db *LocalTestDatabase) CreateTestDoctor(ctx context.Context, email, passwo
 		INSERT INTO tbibi_test.doctor_info (
 			username, first_name, last_name, age, sex, hashed_password, salt,
 			specialty_code, experience, rating_count, medical_license, is_verified,
-			bio, email, phone_number, street_address, city_name, state_name, zip_code,
+			bio, email, phone_number, clinic_phone_number, show_clinic_phone,
+			street_address, city_name, state_name, zip_code,
 			country_name, birth_date, location, profile_photo_url
 		)
 		VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25
 		)
 	`,
 		email,
@@ -394,6 +489,8 @@ func (db *LocalTestDatabase) CreateTestDoctor(ctx context.Context, email, passwo
 		"Test doctor bio",
 		email,
 		"+212-600-000-000",
+		"+212-600-000-001",
+		true,
 		"123 Test Street",
 		"Casablanca",
 		"Casablanca-Settat",

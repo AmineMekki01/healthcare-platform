@@ -1238,7 +1238,7 @@ func (s *SettingsService) UpdateDoctorAdditionalInfo(doctorID string, data Docto
 	if err != nil {
 		return fmt.Errorf("transaction start failed: %v", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	_, err = tx.Exec(context.Background(), `UPDATE doctor_info SET consultation_fee = $2, updated_at = NOW() WHERE doctor_id = $1`, docUUID, data.ConsultationFee)
 	if err != nil {

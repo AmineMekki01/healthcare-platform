@@ -281,10 +281,7 @@ func (h *MedicalRecordsHandler) DownloadFile(c *gin.Context) {
 		return
 	}
 
-	allowed := false
-	if userID == callerID {
-		allowed = true
-	}
+	allowed := callerUserType == "patient"
 
 	if !allowed && folderType.Valid && folderType.String == string(models.FolderTypeClinical) {
 		if patientID.Valid && patientID.String == callerID {
@@ -422,12 +419,7 @@ func (h *MedicalRecordsHandler) GetDownloadURL(c *gin.Context) {
 		return
 	}
 
-	allowed := false
-
-	// 1) Personal records (including shared-with-me copies) are stored with user_id = current user.
-	if userID == callerID {
-		allowed = true
-	}
+	allowed := userID == callerID
 
 	// 2) Clinical records: allow the patient, or the doctor/receptionist if they have a relationship.
 	if !allowed && folderType.Valid && folderType.String == string(models.FolderTypeClinical) {

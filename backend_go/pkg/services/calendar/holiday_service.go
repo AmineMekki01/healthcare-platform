@@ -54,7 +54,6 @@ func (s *HolidayService) GetHolidays(countryCode *string, year int, institutionI
 	if institutionID != nil {
 		query += fmt.Sprintf(" AND (institution_id IS NULL OR institution_id = $%d)", argCount)
 		args = append(args, *institutionID)
-		argCount++
 	}
 
 	query += " ORDER BY holiday_date ASC"

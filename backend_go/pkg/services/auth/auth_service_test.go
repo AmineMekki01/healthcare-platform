@@ -314,7 +314,7 @@ func TestPasswordHashing_SpecialCharacters(t *testing.T) {
 	}{
 		{"Special characters", "p@ssw0rd!#$%^&*()"},
 		{"Unicode", "Õ»åþáü123"},
-		{"Emoji", "pass­ƒöÆword123"},
+		{"Emoji", "pass\u00ad\u0192\u00c6word123"},
 		{"Newline", "pass\nword"},
 		{"Tab", "pass\tword"},
 	}
@@ -474,7 +474,7 @@ func TestUpdatePassword_PasswordComplexity(t *testing.T) {
 		{"Long password", string(make([]byte, 100))},
 		{"Special characters", "P@ssw0rd!#$%"},
 		{"Unicode characters", "ð┐ð░ÐÇð¥ð╗Ðî123"},
-		{"Emoji password", "password­ƒöÆ123"},
+		{"Emoji password", "password\u00ad\u0192\u00c6123"},
 	}
 
 	for _, tc := range testCases {

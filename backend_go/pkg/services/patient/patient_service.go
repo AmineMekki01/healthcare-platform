@@ -300,7 +300,7 @@ func (s *PatientService) GetPatientProfile(patientID string) (*models.Patient, e
 		return nil, fmt.Errorf("database error: %v", err)
 	}
 
-	patient.ProfilePictureURL, err = utils.GeneratePresignedObjectURL(patient.ProfilePictureURL)
+	patient.ProfilePictureURL, _ = utils.GeneratePresignedObjectURL(patient.ProfilePictureURL)
 	log.Println("Patient  :", patient)
 	return &patient, nil
 }

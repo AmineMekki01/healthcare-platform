@@ -155,7 +155,6 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 	if req.Offset > 0 {
 		baseQuery += fmt.Sprintf(" OFFSET $%d", argCount)
 		args = append(args, req.Offset)
-		argCount++
 	}
 
 	var totalCount int
@@ -451,7 +450,7 @@ func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req mo
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %v", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	insertQuery := `
 		INSERT INTO patient_info 
@@ -564,7 +563,7 @@ func (s *ReceptionistPatientService) CreateAppointment(receptionistID string, re
 		log.Printf("CreateAppointment: failed to begin transaction: %v", err)
 		return nil, fmt.Errorf("failed to begin transaction: %v", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	appointmentID := uuid.New()
 

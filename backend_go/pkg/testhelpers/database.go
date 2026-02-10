@@ -35,13 +35,13 @@ func SetupTestDatabase(ctx context.Context) (*TestDatabase, error) {
 
 	connStr, err := postgresContainer.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
-		postgresContainer.Terminate(ctx)
+		_ = postgresContainer.Terminate(ctx)
 		return nil, fmt.Errorf("failed to get connection string: %w", err)
 	}
 
 	pool, err := pgxpool.Connect(ctx, connStr)
 	if err != nil {
-		postgresContainer.Terminate(ctx)
+		_ = postgresContainer.Terminate(ctx)
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
@@ -52,7 +52,7 @@ func SetupTestDatabase(ctx context.Context) (*TestDatabase, error) {
 	}
 
 	if err := testDB.CreateSchema(ctx); err != nil {
-		testDB.Cleanup(ctx)
+		_ = testDB.Cleanup(ctx)
 		return nil, fmt.Errorf("failed to create schema: %w", err)
 	}
 

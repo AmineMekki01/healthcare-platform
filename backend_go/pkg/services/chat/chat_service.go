@@ -185,20 +185,21 @@ func (s *ChatService) UploadImage(file multipart.File, header *multipart.FileHea
 func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType string) ([]CombinedUser, error) {
 	var combinedUsers []CombinedUser
 
-	if currentUserType == "patient" || currentUserType == "receptionist" {
+	switch currentUserType {
+	case "patient", "receptionist":
 		query := `
             SELECT DISTINCT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), di.profile_photo_url
-			FROM doctor_info di
-			LEFT JOIN followers f ON di.doctor_id = f.doctor_id AND f.follower_id = $2
-			LEFT JOIN appointments apt ON di.doctor_id = apt.doctor_id AND apt.patient_id = $2 AND apt.canceled = FALSE
-			WHERE (
-				LOWER(di.first_name || ' ' || di.last_name) LIKE LOWER($1)
-				OR LOWER(COALESCE(di.first_name_ar, '') || ' ' || COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
-				OR LOWER(COALESCE(di.first_name_ar, '')) LIKE LOWER($1)
-				OR LOWER(COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
-			)
-			AND di.doctor_id != $2
-			AND (f.follower_id IS NOT NULL OR apt.patient_id IS NOT NULL)`
+            FROM doctor_info di
+            LEFT JOIN followers f ON di.doctor_id = f.doctor_id AND f.follower_id = $2
+            LEFT JOIN appointments apt ON di.doctor_id = apt.doctor_id AND apt.patient_id = $2 AND apt.canceled = FALSE
+            WHERE (
+                LOWER(di.first_name || ' ' || di.last_name) LIKE LOWER($1)
+                OR LOWER(COALESCE(di.first_name_ar, '') || ' ' || COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(di.first_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
+            )
+            AND di.doctor_id != $2
+            AND (f.follower_id IS NOT NULL OR apt.patient_id IS NOT NULL)`
 
 		rows, err := s.db.Query(context.Background(), query, inputName+"%", currentUserID)
 		if err != nil {
@@ -221,38 +222,39 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
 			user.UserProfilePictureURL = newProfilePictureURL
 			combinedUsers = append(combinedUsers, user)
 		}
-	} else if currentUserType == "doctor" {
+
+	case "doctor":
 		queries := map[string]string{
 			"patient": `
-				SELECT pi.patient_id, pi.first_name, COALESCE(pi.first_name_ar, ''), pi.last_name, COALESCE(pi.last_name_ar, ''), pi.profile_photo_url
-				FROM patient_info pi
-				WHERE (
-					LOWER(pi.first_name || ' ' || pi.last_name) LIKE LOWER($1)
-					OR LOWER(COALESCE(pi.first_name_ar, '') || ' ' || COALESCE(pi.last_name_ar, '')) LIKE LOWER($1)
-					OR LOWER(COALESCE(pi.first_name_ar, '')) LIKE LOWER($1)
-					OR LOWER(COALESCE(pi.last_name_ar, '')) LIKE LOWER($1)
-				)
-				AND pi.patient_id != $2`,
+                SELECT pi.patient_id, pi.first_name, COALESCE(pi.first_name_ar, ''), pi.last_name, COALESCE(pi.last_name_ar, ''), pi.profile_photo_url
+                FROM patient_info pi
+                WHERE (
+                    LOWER(pi.first_name || ' ' || pi.last_name) LIKE LOWER($1)
+                    OR LOWER(COALESCE(pi.first_name_ar, '') || ' ' || COALESCE(pi.last_name_ar, '')) LIKE LOWER($1)
+                    OR LOWER(COALESCE(pi.first_name_ar, '')) LIKE LOWER($1)
+                    OR LOWER(COALESCE(pi.last_name_ar, '')) LIKE LOWER($1)
+                )
+                AND pi.patient_id != $2`,
 			"doctor": `
-				SELECT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), di.profile_photo_url
-				FROM doctor_info di
-				WHERE (
-					LOWER(di.first_name || ' ' || di.last_name) LIKE LOWER($1)
-					OR LOWER(COALESCE(di.first_name_ar, '') || ' ' || COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
-					OR LOWER(COALESCE(di.first_name_ar, '')) LIKE LOWER($1)
-					OR LOWER(COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
-				)
-				AND di.doctor_id != $2`,
+                SELECT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), di.profile_photo_url
+                FROM doctor_info di
+                WHERE (
+                    LOWER(di.first_name || ' ' || di.last_name) LIKE LOWER($1)
+                    OR LOWER(COALESCE(di.first_name_ar, '') || ' ' || COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
+                    OR LOWER(COALESCE(di.first_name_ar, '')) LIKE LOWER($1)
+                    OR LOWER(COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
+                )
+                AND di.doctor_id != $2`,
 			"receptionist": `
-				SELECT r.receptionist_id, r.first_name, COALESCE(r.first_name_ar, ''), r.last_name, COALESCE(r.last_name_ar, ''), r.profile_photo_url
-				FROM receptionists r
-				WHERE (
-					LOWER(r.first_name || ' ' || r.last_name) LIKE LOWER($1)
-					OR LOWER(COALESCE(r.first_name_ar, '') || ' ' || COALESCE(r.last_name_ar, '')) LIKE LOWER($1)
-					OR LOWER(COALESCE(r.first_name_ar, '')) LIKE LOWER($1)
-					OR LOWER(COALESCE(r.last_name_ar, '')) LIKE LOWER($1)
-				)
-				AND r.receptionist_id != $2`,
+                SELECT r.receptionist_id, r.first_name, COALESCE(r.first_name_ar, ''), r.last_name, COALESCE(r.last_name_ar, ''), r.profile_photo_url
+                FROM receptionists r
+                WHERE (
+                    LOWER(r.first_name || ' ' || r.last_name) LIKE LOWER($1)
+                    OR LOWER(COALESCE(r.first_name_ar, '') || ' ' || COALESCE(r.last_name_ar, '')) LIKE LOWER($1)
+                    OR LOWER(COALESCE(r.first_name_ar, '')) LIKE LOWER($1)
+                    OR LOWER(COALESCE(r.last_name_ar, '')) LIKE LOWER($1)
+                )
+                AND r.receptionist_id != $2`,
 		}
 
 		for userType, query := range queries {
@@ -278,7 +280,8 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
 				combinedUsers = append(combinedUsers, user)
 			}
 		}
-	} else {
+
+	default:
 		return nil, fmt.Errorf("invalid user type: %s", currentUserType)
 	}
 
@@ -387,7 +390,9 @@ func (s *ChatService) FindOrCreateChatWithUser(currentUserID, selectedUserID, cu
 func (s *ChatService) findOrCreateChat(conn *pgxpool.Conn, currentUserID, selectedUserID string, currentUserType string) ([]models.Chat, error) {
 	var chat models.Chat
 	var err error
-	if currentUserType == "patient" {
+
+	switch currentUserType {
+	case "patient":
 		err = conn.QueryRow(context.Background(),
 			`SELECT DISTINCT
             c.id,
@@ -439,7 +444,8 @@ func (s *ChatService) findOrCreateChat(conn *pgxpool.Conn, currentUserID, select
 			currentUserID, selectedUserID).Scan(&chat.ID, &chat.UpdatedAt, &chat.SenderUserID, &chat.RecipientUserID,
 			&chat.FirstNameSender, &chat.LastNameSender, &chat.FirstNameRecipient, &chat.FirstNameRecipientAr, &chat.LastNameRecipient, &chat.LastNameRecipientAr,
 			&chat.LastMessage, &chat.LastMessageCreatedAt)
-	} else if currentUserType == "doctor" {
+
+	case "doctor":
 		err = conn.QueryRow(context.Background(),
 			`SELECT DISTINCT
             c.id,
@@ -491,7 +497,8 @@ func (s *ChatService) findOrCreateChat(conn *pgxpool.Conn, currentUserID, select
 			currentUserID, selectedUserID).Scan(&chat.ID, &chat.UpdatedAt, &chat.SenderUserID, &chat.RecipientUserID,
 			&chat.FirstNameSender, &chat.LastNameSender, &chat.FirstNameRecipient, &chat.FirstNameRecipientAr, &chat.LastNameRecipient, &chat.LastNameRecipientAr,
 			&chat.LastMessage, &chat.LastMessageCreatedAt)
-	} else if currentUserType == "receptionist" {
+
+	case "receptionist":
 		err = conn.QueryRow(context.Background(),
 			`SELECT DISTINCT
             c.id,
@@ -540,6 +547,7 @@ func (s *ChatService) findOrCreateChat(conn *pgxpool.Conn, currentUserID, select
 			&chat.FirstNameSender, &chat.LastNameSender, &chat.FirstNameRecipient, &chat.FirstNameRecipientAr, &chat.LastNameRecipient, &chat.LastNameRecipientAr,
 			&chat.LastMessage, &chat.LastMessageCreatedAt)
 	}
+
 	chat.UpdatedAt = time.Now()
 
 	if err == pgx.ErrNoRows {
@@ -547,7 +555,7 @@ func (s *ChatService) findOrCreateChat(conn *pgxpool.Conn, currentUserID, select
 		if err != nil {
 			return nil, fmt.Errorf("error starting transaction: %v", err)
 		}
-		defer tx.Rollback(context.Background())
+		defer func() { _ = tx.Rollback(context.Background()) }()
 
 		err = tx.QueryRow(context.Background(),
 			`INSERT INTO chats (created_at, updated_at) VALUES (NOW(), NOW()) RETURNING id`).Scan(&chat.ID)
@@ -577,157 +585,158 @@ func (s *ChatService) findOrCreateChat(conn *pgxpool.Conn, currentUserID, select
 			return nil, fmt.Errorf("error committing transaction: %v", err)
 		}
 
-		if currentUserType == "patient" {
+		switch currentUserType {
+		case "patient":
 			err = conn.QueryRow(context.Background(),
 				`SELECT DISTINCT
-				c.id,
-				c.updated_at,
-				curr_p.user_id AS sender_user_id,
-				other_p.user_id AS recipient_user_id,
-				curr_user.first_name AS first_name_sender,
-				curr_user.last_name AS last_name_sender,
-				other_user.first_name AS first_name_recipient,
-				other_user.first_name_ar AS first_name_recipient_ar,
-				other_user.last_name AS last_name_recipient,
-				other_user.last_name_ar AS last_name_recipient_ar,
-				lm.content AS latest_message_content,
-				lm.created_at AS latest_message_time
-			FROM
-				chats c
-			JOIN
-				participants curr_p ON c.id = curr_p.chat_id
-			JOIN
-				participants other_p ON c.id = other_p.chat_id
-			LEFT JOIN
-				(SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
-				UNION
-				SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
-				UNION
-				SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) curr_user ON curr_p.user_id = curr_user.user_id
-			LEFT JOIN
-				(SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
-				UNION
-				SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
-				UNION
-				SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) other_user ON other_p.user_id = other_user.user_id
-			LEFT JOIN
-				(SELECT
-					chat_id,
-					content,
-					created_at,
-					ROW_NUMBER() OVER(PARTITION BY chat_id ORDER BY created_at DESC) as rn
-				FROM
-					messages) lm ON c.id = lm.chat_id AND lm.rn = 1
-			WHERE
-				curr_p.user_id = $1 
-			AND
-				other_p.user_id = $2 
-			AND
-				(SELECT COUNT(DISTINCT user_id) FROM participants p2 WHERE p2.chat_id = c.id) = 2
-			ORDER BY
-				lm.created_at DESC`,
+                c.id,
+                c.updated_at,
+                curr_p.user_id AS sender_user_id,
+                other_p.user_id AS recipient_user_id,
+                curr_user.first_name AS first_name_sender,
+                curr_user.last_name AS last_name_sender,
+                other_user.first_name AS first_name_recipient,
+                other_user.first_name_ar AS first_name_recipient_ar,
+                other_user.last_name AS last_name_recipient,
+                other_user.last_name_ar AS last_name_recipient_ar,
+                lm.content AS latest_message_content,
+                lm.created_at AS latest_message_time
+            FROM
+                chats c
+            JOIN
+                participants curr_p ON c.id = curr_p.chat_id
+            JOIN
+                participants other_p ON c.id = other_p.chat_id
+            LEFT JOIN
+                (SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
+                UNION
+                SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
+                UNION
+                SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) curr_user ON curr_p.user_id = curr_user.user_id
+            LEFT JOIN
+                (SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
+                UNION
+                SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
+                UNION
+                SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) other_user ON other_p.user_id = other_user.user_id
+            LEFT JOIN
+                (SELECT
+                    chat_id,
+                    content,
+                    created_at,
+                    ROW_NUMBER() OVER(PARTITION BY chat_id ORDER BY created_at DESC) as rn
+                FROM
+                    messages) lm ON c.id = lm.chat_id AND lm.rn = 1
+            WHERE
+                curr_p.user_id = $1 
+            AND
+                other_p.user_id = $2 
+            AND
+                (SELECT COUNT(DISTINCT user_id) FROM participants p2 WHERE p2.chat_id = c.id) = 2
+            ORDER BY
+                lm.created_at DESC`,
 				currentUserID, selectedUserID).Scan(&chat.ID, &chat.UpdatedAt, &chat.SenderUserID, &chat.RecipientUserID,
 				&chat.FirstNameSender, &chat.LastNameSender, &chat.FirstNameRecipient, &chat.FirstNameRecipientAr, &chat.LastNameRecipient, &chat.LastNameRecipientAr,
 				&chat.LastMessage, &chat.LastMessageCreatedAt)
 
-		} else if currentUserType == "doctor" {
+		case "doctor":
 			err = conn.QueryRow(context.Background(),
 				`SELECT DISTINCT
-				c.id,
-				c.updated_at,
-				curr_p.user_id AS sender_user_id,
-				other_p.user_id AS recipient_user_id,
-				curr_user.first_name AS first_name_sender,
-				curr_user.last_name AS last_name_sender,
-				other_user.first_name AS first_name_recipient,
-				COALESCE(other_user.first_name_ar, '') AS first_name_recipient_ar,
-				other_user.last_name AS last_name_recipient,
-				COALESCE(other_user.last_name_ar, '') AS last_name_recipient_ar,
-				lm.content AS latest_message_content,
-				lm.created_at AS latest_message_time
-			FROM
-				chats c
-			JOIN
-				participants curr_p ON c.id = curr_p.chat_id
-			JOIN
-				participants other_p ON c.id = other_p.chat_id
-			LEFT JOIN
-				(SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
-				UNION
-				SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
-				UNION
-				SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) curr_user ON curr_p.user_id = curr_user.user_id
-			LEFT JOIN
-				(SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
-				UNION
-				SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
-				UNION
-				SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) other_user ON other_p.user_id = other_user.user_id
-			LEFT JOIN
-				(SELECT
-					chat_id,
-					content,
-					created_at,
-					ROW_NUMBER() OVER(PARTITION BY chat_id ORDER BY created_at DESC) as rn
-				FROM
-					messages) lm ON c.id = lm.chat_id AND lm.rn = 1
-			WHERE
-				curr_p.user_id = $1 
-			AND
-				other_p.user_id = $2 
-			AND
-				(SELECT COUNT(DISTINCT user_id) FROM participants p2 WHERE p2.chat_id = c.id) = 2
-			ORDER BY
-				lm.created_at DESC`,
+                c.id,
+                c.updated_at,
+                curr_p.user_id AS sender_user_id,
+                other_p.user_id AS recipient_user_id,
+                curr_user.first_name AS first_name_sender,
+                curr_user.last_name AS last_name_sender,
+                other_user.first_name AS first_name_recipient,
+                COALESCE(other_user.first_name_ar, '') AS first_name_recipient_ar,
+                other_user.last_name AS last_name_recipient,
+                COALESCE(other_user.last_name_ar, '') AS last_name_recipient_ar,
+                lm.content AS latest_message_content,
+                lm.created_at AS latest_message_time
+            FROM
+                chats c
+            JOIN
+                participants curr_p ON c.id = curr_p.chat_id
+            JOIN
+                participants other_p ON c.id = other_p.chat_id
+            LEFT JOIN
+                (SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
+                UNION
+                SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
+                UNION
+                SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) curr_user ON curr_p.user_id = curr_user.user_id
+            LEFT JOIN
+                (SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
+                UNION
+                SELECT patient_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM patient_info
+                UNION
+                SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) other_user ON other_p.user_id = other_user.user_id
+            LEFT JOIN
+                (SELECT
+                    chat_id,
+                    content,
+                    created_at,
+                    ROW_NUMBER() OVER(PARTITION BY chat_id ORDER BY created_at DESC) as rn
+                FROM
+                    messages) lm ON c.id = lm.chat_id AND lm.rn = 1
+            WHERE
+                curr_p.user_id = $1 
+            AND
+                other_p.user_id = $2 
+            AND
+                (SELECT COUNT(DISTINCT user_id) FROM participants p2 WHERE p2.chat_id = c.id) = 2
+            ORDER BY
+                lm.created_at DESC`,
 				currentUserID, selectedUserID).Scan(&chat.ID, &chat.UpdatedAt, &chat.SenderUserID, &chat.RecipientUserID,
 				&chat.FirstNameSender, &chat.LastNameSender, &chat.FirstNameRecipient, &chat.FirstNameRecipientAr, &chat.LastNameRecipient, &chat.LastNameRecipientAr,
 				&chat.LastMessage, &chat.LastMessageCreatedAt)
 
-		} else if currentUserType == "receptionist" {
+		case "receptionist":
 			err = conn.QueryRow(context.Background(),
 				`SELECT DISTINCT
-				c.id,
-				c.updated_at,
-				curr_p.user_id AS sender_user_id,
-				other_p.user_id AS recipient_user_id,
-				curr_user.first_name AS first_name_sender,
-				curr_user.last_name AS last_name_sender,
-				other_user.first_name AS first_name_recipient,
-				COALESCE(other_user.first_name_ar, '') AS first_name_recipient_ar,
-				other_user.last_name AS last_name_recipient,
-				COALESCE(other_user.last_name_ar, '') AS last_name_recipient_ar,
-				lm.content AS latest_message_content,
-				lm.created_at AS latest_message_time
-			FROM
-				chats c
-			JOIN
-				participants curr_p ON c.id = curr_p.chat_id
-			JOIN
-				participants other_p ON c.id = other_p.chat_id
-			LEFT JOIN
-				(SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
-				UNION
-				SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) curr_user ON curr_p.user_id = curr_user.user_id
-			LEFT JOIN
-				(SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
-				UNION
-				SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) other_user ON other_p.user_id = other_user.user_id
-			LEFT JOIN
-				(SELECT
-					chat_id,
-					content,
-					created_at,
-					ROW_NUMBER() OVER(PARTITION BY chat_id ORDER BY created_at DESC) as rn
-				FROM
-					messages) lm ON c.id = lm.chat_id AND lm.rn = 1
-			WHERE
-				curr_p.user_id = $1 
-			AND
-				other_p.user_id = $2 
-			AND
-				(SELECT COUNT(DISTINCT user_id) FROM participants p2 WHERE p2.chat_id = c.id) = 2
-			ORDER BY
-				lm.created_at DESC`,
+                c.id,
+                c.updated_at,
+                curr_p.user_id AS sender_user_id,
+                other_p.user_id AS recipient_user_id,
+                curr_user.first_name AS first_name_sender,
+                curr_user.last_name AS last_name_sender,
+                other_user.first_name AS first_name_recipient,
+                COALESCE(other_user.first_name_ar, '') AS first_name_recipient_ar,
+                other_user.last_name AS last_name_recipient,
+                COALESCE(other_user.last_name_ar, '') AS last_name_recipient_ar,
+                lm.content AS latest_message_content,
+                lm.created_at AS latest_message_time
+            FROM
+                chats c
+            JOIN
+                participants curr_p ON c.id = curr_p.chat_id
+            JOIN
+                participants other_p ON c.id = other_p.chat_id
+            LEFT JOIN
+                (SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
+                UNION
+                SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) curr_user ON curr_p.user_id = curr_user.user_id
+            LEFT JOIN
+                (SELECT doctor_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM doctor_info
+                UNION
+                SELECT receptionist_id AS user_id, first_name, COALESCE(first_name_ar, '') AS first_name_ar, last_name, COALESCE(last_name_ar, '') AS last_name_ar FROM receptionists) other_user ON other_p.user_id = other_user.user_id
+            LEFT JOIN
+                (SELECT
+                    chat_id,
+                    content,
+                    created_at,
+                    ROW_NUMBER() OVER(PARTITION BY chat_id ORDER BY created_at DESC) as rn
+                FROM
+                    messages) lm ON c.id = lm.chat_id AND lm.rn = 1
+            WHERE
+                curr_p.user_id = $1 
+            AND
+                other_p.user_id = $2 
+            AND
+                (SELECT COUNT(DISTINCT user_id) FROM participants p2 WHERE p2.chat_id = c.id) = 2
+            ORDER BY
+                lm.created_at DESC`,
 				currentUserID, selectedUserID).Scan(&chat.ID, &chat.UpdatedAt, &chat.SenderUserID, &chat.RecipientUserID,
 				&chat.FirstNameSender, &chat.LastNameSender, &chat.FirstNameRecipient, &chat.FirstNameRecipientAr, &chat.LastNameRecipient, &chat.LastNameRecipientAr,
 				&chat.LastMessage, &chat.LastMessageCreatedAt)
@@ -754,16 +763,17 @@ func (s *ChatService) GetUserImage(userID, userType string) (string, error) {
 
 	var imageURL string
 
-	if userType == "doctor" {
+	switch userType {
+	case "doctor":
 		err = conn.QueryRow(context.Background(),
 			`SELECT profile_photo_url FROM doctor_info WHERE doctor_id = $1`, userID).Scan(&imageURL)
-	} else if userType == "patient" {
+	case "patient":
 		err = conn.QueryRow(context.Background(),
 			`SELECT profile_photo_url FROM patient_info WHERE patient_id = $1`, userID).Scan(&imageURL)
-	} else if userType == "receptionist" {
+	case "receptionist":
 		err = conn.QueryRow(context.Background(),
 			`SELECT profile_photo_url FROM receptionists WHERE receptionist_id = $1`, userID).Scan(&imageURL)
-	} else {
+	default:
 		return "", fmt.Errorf("invalid user type: %s", userType)
 	}
 

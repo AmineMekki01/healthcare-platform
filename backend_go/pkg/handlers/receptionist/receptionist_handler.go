@@ -105,12 +105,13 @@ func (h *ReceptionistHandler) UpdateReceptionistProfile(c *gin.Context) {
 		targetReceptionistID = callerUserID.(string)
 	}
 
-	if callerUserType == "receptionist" {
+	switch callerUserType {
+	case "receptionist":
 		if targetReceptionistID != callerUserID.(string) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 			return
 		}
-	} else if callerUserType == "doctor" {
+	case "doctor":
 		allowed, err := h.receptionistService.IsReceptionistAssignedToDoctor(targetReceptionistID, callerUserID.(string))
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -120,7 +121,7 @@ func (h *ReceptionistHandler) UpdateReceptionistProfile(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 			return
 		}
-	} else {
+	default:
 		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 		return
 	}
@@ -154,12 +155,18 @@ func (h *ReceptionistHandler) UploadProfilePhoto(c *gin.Context) {
 		return
 	}
 
-	if callerUserType == "receptionist" {
+	if receptionistID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Receptionist ID is required"})
+		return
+	}
+
+	switch callerUserType {
+	case "receptionist":
 		if receptionistID != callerUserID.(string) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 			return
 		}
-	} else if callerUserType == "doctor" {
+	case "doctor":
 		allowed, err := h.receptionistService.IsReceptionistAssignedToDoctor(receptionistID, callerUserID.(string))
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -169,7 +176,7 @@ func (h *ReceptionistHandler) UploadProfilePhoto(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 			return
 		}
-	} else {
+	default:
 		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 		return
 	}

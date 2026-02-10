@@ -40,16 +40,17 @@ func GetUserImageRoute(c *gin.Context, db *pgxpool.Pool) {
 
 	var imageURL string
 
-	if userType == "doctor" {
+	switch userType {
+	case "doctor":
 		err = conn.QueryRow(c.Request.Context(),
 			`SELECT profile_photo_url FROM doctor_info WHERE doctor_id = $1`, userID).Scan(&imageURL)
-	} else if userType == "patient" {
+	case "patient":
 		err = conn.QueryRow(c.Request.Context(),
 			`SELECT profile_photo_url FROM patient_info WHERE patient_id = $1`, userID).Scan(&imageURL)
-	} else if userType == "receptionist" {
+	case "receptionist":
 		err = conn.QueryRow(c.Request.Context(),
 			`SELECT profile_photo_url FROM receptionists WHERE receptionist_id = $1`, userID).Scan(&imageURL)
-	} else {
+	default:
 		log.Printf("Invalid userType: %s", userType)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user type"})
 		return
@@ -90,17 +91,20 @@ func GetUserImage(userID, userType string, ctx context.Context, db *pgxpool.Pool
 
 	var imageURL string
 
-	if userType == "doctor" {
+	switch userType {
+	case "doctor":
 		err = conn.QueryRow(ctx,
 			`SELECT profile_photo_url FROM doctor_info WHERE doctor_id = $1`, userID).Scan(&imageURL)
-	} else if userType == "patient" {
+	case "patient":
 		err = conn.QueryRow(ctx,
 			`SELECT profile_photo_url FROM patient_info WHERE patient_id = $1`, userID).Scan(&imageURL)
-	} else if userType == "receptionist" {
-		err = conn.QueryRow(ctx,
-			`SELECT profile_photo_url FROM receptionists WHERE receptionist_id = $1`, userID).Scan(&imageURL)
-	} else {
-		return "", fmt.Errorf("invalid user type: %s", userType)
+	default:
+		if userType == "receptionist" {
+			err = conn.QueryRow(ctx,
+				`SELECT profile_photo_url FROM receptionists WHERE receptionist_id = $1`, userID).Scan(&imageURL)
+		} else {
+			return "", fmt.Errorf("invalid user type: %s", userType)
+		}
 	}
 
 	if err != nil {
