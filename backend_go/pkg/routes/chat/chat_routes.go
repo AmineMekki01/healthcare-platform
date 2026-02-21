@@ -14,10 +14,9 @@ func SetupChatRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *config.Conf
 
 	chatRoutes := router.Group("/chats")
 	chatRoutes.GET("", handler.GetChatsForUser)
-	chatRoutes.GET("/search/:username/:userId", handler.SearchUsersLegacy)
+	chatRoutes.GET("/search", handler.SearchUsers)
 	chatRoutes.GET("/:chatId/messages", handler.GetMessagesForChat)
-	chatRoutes.GET("/find-or-create", handler.FindOrCreateChatWithUserLegacy)
-
+	chatRoutes.POST("/find-or-create", handler.FindOrCreateChatWithUser)
 	chatRoutes.POST("/send-message", handler.SendMessage)
 	chatRoutes.POST("/upload-image", handler.UploadImage)
 	chatRoutes.GET("/ws", handler.WebSocketHandler)

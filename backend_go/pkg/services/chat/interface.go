@@ -12,7 +12,7 @@ type Service interface {
 	SendMessage(message CombinedMessage) error
 	UploadImage(file multipart.File, header *multipart.FileHeader) (string, string, error)
 	SearchUsers(inputName, currentUserID, currentUserType string) ([]CombinedUser, error)
-	GetMessagesForChat(chatID string) ([]models.Message, error)
-	FindOrCreateChatWithUser(currentUserID, selectedUserID, currentUserType, selectedUserType string) ([]models.Chat, error)
+	GetMessagesForChat(chatID, userID string) ([]models.Message, error)
+	FindOrCreateChatWithUser(currentUserID, selectedUserID, currentUserType string) ([]models.Chat, error)
 	GetUserImage(userID, userType string) (string, error)
 }

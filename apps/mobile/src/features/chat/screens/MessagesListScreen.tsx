@@ -37,7 +37,6 @@ export default function MessagesListScreen() {
   const { chats, refreshChats, refreshingChats, socketConnected, setWsEnabled } = useChat();
 
   const userId = user?.userId || '';
-  const userType = user?.userType || '';
 
   React.useEffect(() => {
     setWsEnabled(true);
@@ -57,12 +56,12 @@ export default function MessagesListScreen() {
         setSearchError('');
         return;
       }
-      if (!userId || !userType) return;
+      if (!userId) return;
 
       setSearching(true);
       setSearchError('');
       try {
-        const users = await chatService.searchUsers({ name: q, userId, userType });
+        const users = await chatService.searchUsers({ name: q });
         setResults(Array.isArray(users) ? users : []);
       } catch (e: any) {
         setSearchError(String(e?.message || t('chatbot.errorGeneric')));
@@ -70,7 +69,7 @@ export default function MessagesListScreen() {
         setSearching(false);
       }
     },
-    [t, userId, userType]
+    [t, userId]
   );
 
   React.useEffect(() => {
@@ -96,13 +95,10 @@ export default function MessagesListScreen() {
 
   const handleSelectUser = React.useCallback(
     async (u: ChatSearchUser) => {
-      if (!userId || !userType) return;
+      if (!userId) return;
       try {
         const created = await chatService.findOrCreateChat({
-          currentUserId: userId,
           selectedUserId: u.userId,
-          currentUserType: userType,
-          selectedUserType: u.userType,
         });
         await refreshChats();
         const chat = Array.isArray(created) ? created[0] : null;
@@ -115,7 +111,7 @@ export default function MessagesListScreen() {
         setSearchError(String(e?.message || t('chatbot.errorGeneric')));
       }
     },
-    [openChat, refreshChats, t, userId, userType]
+    [openChat, refreshChats, t, userId]
   );
 
   return (
