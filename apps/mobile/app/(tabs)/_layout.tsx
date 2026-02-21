@@ -283,8 +283,8 @@ export default function TabLayout() {
   const isReceptionist = userType === 'receptionist';
 
   const allowedRouteNames = React.useMemo(() => {
-    const base = ['home', 'search', 'feed', 'chatbot', 'messages', 'reports', 'appointments', 'records', 'settings'];
-    if (isDoctor) return [...base, 'staff-management'];
+    const base = ['home', 'search', 'feed', 'messages', 'reports', 'appointments', 'records', 'settings'];
+    if (isDoctor) return [...base, 'chatbot', 'staff-management'];
     if (isReceptionist) return [...base, 'receptionist-tools'];
     return base;
   }, [isDoctor, isReceptionist]);
@@ -353,6 +353,7 @@ export default function TabLayout() {
         options={{
           title: t('tabs.chatbot'),
           tabBarIcon: ({ color }) => <TabBarIcon name="comments" color={color} />,
+          href: isDoctor ? '/(tabs)/chatbot' : null,
         }}
       />
       <Tabs.Screen

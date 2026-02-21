@@ -30,6 +30,27 @@ def get_chat_service(
     return ChatService(db)
 
 
+async def ensure_doctor_user(db: AsyncSession, user_id: str) -> None:
+    """Allow chatbot access only for doctor accounts."""
+    try:
+        doctor_id = UUID(user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid user_id"
+        )
+
+    result = await db.execute(
+        text("SELECT 1 FROM doctor_info WHERE doctor_id = :doctor_id LIMIT 1"),
+        {"doctor_id": doctor_id}
+    )
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access forbidden: Doctors only"
+        )
+
+
 @router.post("/chats", response_model=ChatResponse)
 async def create_chat(
     request: CreateChatRequest,
@@ -38,7 +59,10 @@ async def create_chat(
 ):
     """Create a new chat"""
     try:
+        await ensure_doctor_user(chat_service.db, user_id)
         return await chat_service.create_chat(user_id, request)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to create chat: {e}")
         raise HTTPException(
@@ -55,7 +79,10 @@ async def get_user_chats(
 ):
     """Get user's chats"""
     try:
+        await ensure_doctor_user(chat_service.db, user_id)
         return await chat_service.get_user_chats(user_id, limit)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to get user chats: {e}")
         raise HTTPException(
@@ -72,7 +99,10 @@ async def get_chat(
 ):
     """Get a specific chat with messages and documents"""
     try:
+        await ensure_doctor_user(chat_service.db, user_id)
         return await chat_service.get_chat(chat_id, user_id)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to get chat: {e}")
         raise HTTPException(
@@ -88,9 +118,12 @@ async def agent_response(
 ):
     """Unified agent endpoint that processes messages and returns AI responses"""
     try:
+        request_user_id = str(request.user_id)
+        await ensure_doctor_user(chat_service.db, request_user_id)
+
         user_message = Message(
             chat_id=request.chat_id,
-            user_id=str(request.user_id),
+            user_id=request_user_id,
             model=ModelsEnum.OPENAI_GPT.value,
             role="user",
             content=request.content,
@@ -102,7 +135,7 @@ async def agent_response(
 
         ai_message = Message(
             chat_id=request.chat_id,
-            user_id=str(request.user_id),
+            user_id=request_user_id,
             model=ModelsEnum.OPENAI_GPT.value,
             role="assistant",
             content=agent_response,
@@ -135,6 +168,7 @@ async def delete_chat(
 ):
     """Delete a chat"""
     try:
+        await ensure_doctor_user(chat_service.db, user_id)
         success = await chat_service.delete_chat(chat_id, user_id)
         return {"message": "Chat deleted successfully", "success": success}
     except HTTPException:
@@ -156,6 +190,7 @@ async def upload_document(
 ):
     """Upload a document to a chat with intelligent storage routing"""
     try:
+        await ensure_doctor_user(db, user_id)
         from src.documents.service import DocumentService
         
         document_service = DocumentService(db)
@@ -191,6 +226,8 @@ async def upload_document(
                 detail=result["error"]
             )
             
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("[DOC_UPLOAD] exception chat_id=%s user_id=%s error=%s", chat_id, user_id, str(e))
         raise HTTPException(
@@ -207,12 +244,15 @@ async def get_chat_documents(
 ):
     """Get documents associated with a chat"""
     try:
+        await ensure_doctor_user(db, user_id)
         from src.documents.service import DocumentService
         
         document_service = DocumentService(db)
         documents = await document_service.get_chat_documents(chat_id, user_id)
         return {"documents": documents}
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("[DOC_LIST] exception chat_id=%s user_id=%s error=%s", chat_id, user_id, str(e))
         raise HTTPException(
@@ -230,6 +270,7 @@ async def delete_chat_document(
 ):
     """Delete a document from a chat with complete context removal"""
     try:
+        await ensure_doctor_user(db, user_id)
         from src.documents.service import DocumentService
         
         document_service = DocumentService(db)
@@ -253,6 +294,8 @@ async def delete_chat_document(
                 detail=result["error"]
             )
             
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("[DOC_DELETE] exception chat_id=%s user_id=%s document_id=%s error=%s", chat_id, user_id, document_id, str(e))
         raise HTTPException(
@@ -269,6 +312,7 @@ async def delete_message(
 ):
     """Delete a specific message"""
     try:
+        await ensure_doctor_user(chat_service.db, user_id)
         success = await chat_service.delete_message(message_id, user_id)
         return {"message": "Message deleted successfully", "success": success}
     except HTTPException:
@@ -290,6 +334,7 @@ async def search_patients(
 ):
     """Search for patients"""
     try:
+        await ensure_doctor_user(db, user_id)
         base_query = """
             SELECT DISTINCT p.patient_id, p.username, p.first_name, p.last_name, 
                     p.email, p.phone_number, p.age, p.sex, p.location
@@ -335,13 +380,15 @@ async def search_patients(
                 "sex": row['sex'],
                 "location": row['location']
             })
-        
+
         return {
             "total_patients": len(patients),
             "patients": patients
         }
  
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("[PATIENT_SEARCH] exception user_id=%s error=%s", user_id, str(e))
         raise HTTPException(

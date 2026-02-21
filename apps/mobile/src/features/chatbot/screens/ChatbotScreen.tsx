@@ -12,6 +12,9 @@ export default function ChatbotScreen() {
   const { user } = useAuth();
 
   const userId = user?.userId || '';
+  const userType = String(user?.userType || '').trim().toLowerCase();
+  const isAuthenticated = Boolean(userId);
+  const isDoctor = userType === 'doctor';
 
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
@@ -24,6 +27,7 @@ export default function ChatbotScreen() {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionResults, setMentionResults] = useState<PatientSearchResult[]>([]);
   const [mentionVisible, setMentionVisible] = useState(false);
+  const [mentionLoading, setMentionLoading] = useState(false);
 
   const [documents, setDocuments] = useState<ChatDocument[]>([]);
 
@@ -38,7 +42,7 @@ export default function ChatbotScreen() {
 
   const messagesListRef = useRef<FlatList<ChatMessage> | null>(null);
 
-  const canUseChatbot = Boolean(userId);
+  const canUseChatbot = isAuthenticated && isDoctor;
 
   const selectedPatientId = useMemo(() => {
     const first = Array.from(mentionedPatients.values())[0];
@@ -144,19 +148,30 @@ export default function ChatbotScreen() {
   );
 
   useEffect(() => {
+    updateMentionState(input, selection.start);
+  }, [input, selection.start, updateMentionState]);
+
+  useEffect(() => {
     let cancelled = false;
 
     const run = async () => {
-      if (!canUseChatbot || !mentionQuery || mentionQuery.trim().length === 0) {
-        setMentionResults([]);
+      const normalizedQuery = String(mentionQuery || '').trim();
+      if (!canUseChatbot || !mentionVisible || normalizedQuery.length === 0) {
+        if (!cancelled) {
+          setMentionResults([]);
+          setMentionLoading(false);
+        }
         return;
       }
 
       try {
-        const data = await chatbotService.searchPatients({ userId, query: mentionQuery.trim(), limit: 5 });
-        if (!cancelled) setMentionResults(data);
+        if (!cancelled) setMentionLoading(true);
+        const data = await chatbotService.searchPatients({ userId, query: normalizedQuery, limit: 5 });
+        if (!cancelled) setMentionResults(Array.isArray(data) ? data : []);
       } catch {
         if (!cancelled) setMentionResults([]);
+      } finally {
+        if (!cancelled) setMentionLoading(false);
       }
     };
 
@@ -164,7 +179,7 @@ export default function ChatbotScreen() {
     return () => {
       cancelled = true;
     };
-  }, [canUseChatbot, mentionQuery, userId]);
+  }, [canUseChatbot, mentionQuery, mentionVisible, userId]);
 
   const onSelectPatient = useCallback(
     (patient: PatientSearchResult) => {
@@ -416,25 +431,31 @@ export default function ChatbotScreen() {
             <Text className="text-2xl font-extrabold text-hc-text">{t('chatbot.title')}</Text>
             {selectedChatTitle ? <Text className="mt-1 text-xs font-semibold text-hc-muted" numberOfLines={1}>{selectedChatTitle}</Text> : null}
           </View>
-          <View className="flex-row gap-2">
-            {selectedChatId ? (
-              <Pressable className="rounded-xl bg-hc-surface px-4 py-3" onPress={() => setDocsModalOpen(true)}>
-                <Text className="font-bold text-hc-text">{t('chatbot.documents')}</Text>
+          {canUseChatbot ? (
+            <View className="flex-row gap-2">
+              {selectedChatId ? (
+                <Pressable className="rounded-xl bg-hc-surface px-4 py-3" onPress={() => setDocsModalOpen(true)}>
+                  <Text className="font-bold text-hc-text">{t('chatbot.documents')}</Text>
+                </Pressable>
+              ) : null}
+              <Pressable className="rounded-xl bg-hc-surface px-4 py-3" onPress={() => setChatsModalOpen(true)}>
+                <Text className="font-bold text-hc-text">{t('chatbot.chats')}</Text>
               </Pressable>
-            ) : null}
-            <Pressable className="rounded-xl bg-hc-surface px-4 py-3" onPress={() => setChatsModalOpen(true)}>
-              <Text className="font-bold text-hc-text">{t('chatbot.chats')}</Text>
-            </Pressable>
-            <Pressable className="rounded-xl bg-hc-primary px-4 py-3" onPress={() => setNewChatModalOpen(true)}>
-              <Text className="font-bold text-white">{t('chatbot.newChat')}</Text>
-            </Pressable>
-          </View>
+              <Pressable className="rounded-xl bg-hc-primary px-4 py-3" onPress={() => setNewChatModalOpen(true)}>
+                <Text className="font-bold text-white">{t('chatbot.newChat')}</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
       </View>
 
       {!canUseChatbot ? (
         <View className="mt-5 flex-1 items-center justify-center rounded-3xl border border-hc-border bg-hc-bg p-6 shadow-sm">
-          <Text className="text-hc-muted">{t('auth.signIn')}</Text>
+          <Text className="text-hc-muted">
+            {isAuthenticated
+              ? t('chatbot.doctorsOnly', { defaultValue: 'This feature is only available for doctors.' })
+              : t('auth.signIn')}
+          </Text>
         </View>
       ) : !selectedChatId ? (
         <View className="mt-5 flex-1 items-center justify-center rounded-3xl border border-hc-border bg-hc-bg p-6 shadow-sm">
@@ -516,7 +537,6 @@ export default function ChatbotScreen() {
                 onSelectionChange={(e) => {
                   const next = e.nativeEvent.selection;
                   setSelection(next);
-                  updateMentionState(input, next.start);
                 }}
                 placeholder={t('chatbot.placeholder')}
               />
@@ -529,22 +549,30 @@ export default function ChatbotScreen() {
               </Pressable>
             </View>
 
-            {mentionVisible && mentionResults.length > 0 ? (
+            {mentionVisible ? (
               <View className="mt-3 overflow-hidden rounded-2xl border border-hc-border bg-hc-bg shadow-sm">
-                {mentionResults.map((p) => (
-                  <Pressable
-                    key={p.patient_id}
-                    className="border-b border-hc-border px-4 py-3"
-                    onPress={() => onSelectPatient(p)}
-                  >
-                    <Text className="font-semibold text-hc-text">{p.full_name}</Text>
-                    <Text className="text-xs text-hc-muted">
-                      {p.age ? `Age: ${p.age}` : ''}
-                      {p.age && p.sex ? ' · ' : ''}
-                      {p.sex ? `Sex: ${p.sex}` : ''}
-                    </Text>
-                  </Pressable>
-                ))}
+                {mentionLoading ? (
+                  <Text className="px-4 py-3 text-sm text-hc-muted">{t('auth.signingIn', { defaultValue: 'Loading...' })}</Text>
+                ) : mentionResults.length > 0 ? (
+                  mentionResults.map((p, idx) => (
+                    <Pressable
+                      key={p.patient_id}
+                      className={idx < mentionResults.length - 1 ? 'border-b border-hc-border px-4 py-3' : 'px-4 py-3'}
+                      onPress={() => onSelectPatient(p)}
+                    >
+                      <Text className="font-semibold text-hc-text">{p.full_name}</Text>
+                      <Text className="text-xs text-hc-muted">
+                        {p.age ? `Age: ${p.age}` : ''}
+                        {p.age && p.sex ? ' · ' : ''}
+                        {p.sex ? `Sex: ${p.sex}` : ''}
+                      </Text>
+                    </Pressable>
+                  ))
+                ) : (
+                  <Text className="px-4 py-3 text-sm text-hc-muted">
+                    {t('chatbot.noPatientsFound', { defaultValue: 'No patients found.' })}
+                  </Text>
+                )}
               </View>
             ) : null}
           </View>

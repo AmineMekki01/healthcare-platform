@@ -187,6 +187,7 @@ export default function WebIndex() {
         href: '/(tabs)/chatbot',
         icon: 'comments',
         isActive: (p) => p.startsWith('/chatbot'),
+        visible: isDoctor,
       },
       {
         key: 'messages',

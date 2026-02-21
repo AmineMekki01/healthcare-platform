@@ -186,6 +186,7 @@ export default function TabLayout() {
         href: '/(tabs)/chatbot',
         icon: 'comments',
         isActive: (p) => p.startsWith('/chatbot'),
+        visible: isDoctor,
       },
       {
         key: 'messages',
@@ -477,7 +478,7 @@ export default function TabLayout() {
           <Tabs.Screen name="dashboard" options={{ title: t('tabs.home'), href: null }} />
           <Tabs.Screen name="search" options={{ title: t('tabs.search') }} />
           <Tabs.Screen name="feed" options={{ title: t('tabs.feed', { defaultValue: 'Feed' }) }} />
-          <Tabs.Screen name="chatbot" options={{ title: t('tabs.chatbot') }} />
+          <Tabs.Screen name="chatbot" options={{ title: t('tabs.chatbot'), href: isDoctor ? '/(tabs)/chatbot' : null }} />
           <Tabs.Screen name="messages" options={{ title: t('tabs.messages') }} />
           <Tabs.Screen name="reports" options={{ title: t('tabs.reports') }} />
           <Tabs.Screen name="jobOffers" options={{ title: t('tabs.jobOffers') }} />

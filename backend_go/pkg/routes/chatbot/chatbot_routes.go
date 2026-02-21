@@ -41,6 +41,12 @@ func SetupChatbotRoutes(router *gin.RouterGroup, cfg *config.Config) {
 			return
 		}
 
+		userType := strings.TrimSpace(strings.ToLower(c.GetString("userType")))
+		if userType != "doctor" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden: Doctors only"})
+			return
+		}
+
 		if q := strings.TrimSpace(c.Query("user_id")); q != "" && q != userID {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 			return
