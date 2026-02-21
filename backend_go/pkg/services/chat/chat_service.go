@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"mime/multipart"
@@ -41,6 +42,11 @@ type ChatService struct {
 	db  *pgxpool.Pool
 	cfg *config.Config
 }
+
+var (
+	ErrChatAccessDenied   = errors.New("chat access denied")
+	ErrChatTargetNotFound = errors.New("chat target user not found")
+)
 
 func NewChatService(db *pgxpool.Pool, cfg *config.Config) *ChatService {
 	return &ChatService{
@@ -156,6 +162,22 @@ func (s *ChatService) SendMessage(message CombinedMessage) error {
 		return fmt.Errorf("failed to acquire database connection: %v", err)
 	}
 	defer conn.Release()
+
+	isSenderParticipant, err := s.isParticipant(conn, message.ChatID, message.SenderID)
+	if err != nil {
+		return err
+	}
+	if !isSenderParticipant {
+		return ErrChatAccessDenied
+	}
+
+	isRecipientParticipant, err := s.isParticipant(conn, message.ChatID, message.RecipientID)
+	if err != nil {
+		return err
+	}
+	if !isRecipientParticipant {
+		return ErrChatAccessDenied
+	}
 
 	return s.storeMessage(conn, message.SenderID, message.ChatID, message.Content, message.CreatedAt, message.Key)
 }
@@ -288,8 +310,22 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
 	return combinedUsers, nil
 }
 
-func (s *ChatService) GetMessagesForChat(chatID string) ([]models.Message, error) {
-	rows, err := s.db.Query(context.Background(),
+func (s *ChatService) GetMessagesForChat(chatID, userID string) ([]models.Message, error) {
+	conn, err := s.db.Acquire(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed to acquire database connection: %v", err)
+	}
+	defer conn.Release()
+
+	isParticipant, err := s.isParticipant(conn, chatID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !isParticipant {
+		return nil, ErrChatAccessDenied
+	}
+
+	rows, err := conn.Query(context.Background(),
 		"SELECT id, chat_id, sender_id, content, key, created_at FROM messages WHERE chat_id = $1", chatID)
 	if err != nil {
 		log.Printf("Error retrieving messages for chat %s: %v", chatID, err)
@@ -317,6 +353,11 @@ func (s *ChatService) GetMessagesForChat(chatID string) ([]models.Message, error
 		}
 		messages = append(messages, msg)
 	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate chat messages: %v", err)
+	}
+
 	return messages, nil
 }
 
@@ -367,12 +408,17 @@ func (s *ChatService) migrateLocalImage(msg *models.Message) {
 	log.Printf("Migrated local image to S3: %s -> %s", localRel, key)
 }
 
-func (s *ChatService) FindOrCreateChatWithUser(currentUserID, selectedUserID, currentUserType, selectedUserType string) ([]models.Chat, error) {
+func (s *ChatService) FindOrCreateChatWithUser(currentUserID, selectedUserID, currentUserType string) ([]models.Chat, error) {
 	conn, err := s.db.Acquire(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("failed to acquire database connection: %v", err)
 	}
 	defer conn.Release()
+
+	selectedUserType, err := s.resolveUserType(conn, selectedUserID)
+	if err != nil {
+		return nil, err
+	}
 
 	if (currentUserType == "patient" || currentUserType == "receptionist") && selectedUserType == "doctor" {
 		hasAppointment, err := s.checkPatientDoctorConnection(conn, currentUserID, selectedUserID)
@@ -385,6 +431,47 @@ func (s *ChatService) FindOrCreateChatWithUser(currentUserID, selectedUserID, cu
 	}
 
 	return s.findOrCreateChat(conn, currentUserID, selectedUserID, currentUserType)
+}
+
+func (s *ChatService) isParticipant(conn *pgxpool.Conn, chatID, userID string) (bool, error) {
+	var exists bool
+	err := conn.QueryRow(context.Background(),
+		`SELECT EXISTS(
+			SELECT 1 FROM participants
+			WHERE chat_id = $1 AND user_id::text = $2
+		)`,
+		chatID, userID,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("failed to verify chat participant: %v", err)
+	}
+
+	return exists, nil
+}
+
+func (s *ChatService) resolveUserType(conn *pgxpool.Conn, userID string) (string, error) {
+	var userType string
+	err := conn.QueryRow(context.Background(),
+		`SELECT user_type
+		 FROM (
+			SELECT doctor_id::text AS user_id, 'doctor' AS user_type FROM doctor_info
+			UNION ALL
+			SELECT patient_id::text AS user_id, 'patient' AS user_type FROM patient_info
+			UNION ALL
+			SELECT receptionist_id::text AS user_id, 'receptionist' AS user_type FROM receptionists
+		 ) users
+		 WHERE user_id = $1
+		 LIMIT 1`,
+		userID,
+	).Scan(&userType)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrChatTargetNotFound
+		}
+		return "", fmt.Errorf("failed to resolve user type: %v", err)
+	}
+
+	return userType, nil
 }
 
 func (s *ChatService) findOrCreateChat(conn *pgxpool.Conn, currentUserID, selectedUserID string, currentUserType string) ([]models.Chat, error) {

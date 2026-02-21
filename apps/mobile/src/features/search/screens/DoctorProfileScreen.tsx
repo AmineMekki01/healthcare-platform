@@ -402,10 +402,7 @@ export default function DoctorProfileScreen() {
     setMessaging(true);
     try {
       const created = await chatService.findOrCreateChat({
-        currentUserId: currentUserId,
         selectedUserId: doctorIdFinal,
-        currentUserType: currentUserType,
-        selectedUserType: 'doctor',
       });
       const chat = Array.isArray(created) ? created[0] : null;
       if (Platform.OS === 'web') {
@@ -425,7 +422,7 @@ export default function DoctorProfileScreen() {
     } finally {
       setMessaging(false);
     }
-  }, [canMessage, currentUserId, currentUserType, doctorIdFinal, i18n, router]);
+  }, [canMessage, doctorIdFinal, i18n, router]);
 
   const openCall = React.useCallback(async () => {
     if (!canCall) return;
@@ -554,7 +551,7 @@ export default function DoctorProfileScreen() {
       setSearchingPatients(true);
       setPatientSearchError('');
       try {
-        const users = await chatService.searchUsers({ name: q, userId: currentUserId, userType: currentUserType });
+        const users = await chatService.searchUsers({ name: q });
         const filtered = (Array.isArray(users) ? users : []).filter((u: any) => String(u?.userType || '').toLowerCase() === 'patient');
         setPatientResults(filtered);
       } catch (e: any) {

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -76,6 +77,10 @@ func (h *ChatHandler) SendMessage(c *gin.Context) {
 
 	if err := h.chatService.SendMessage(message); err != nil {
 		log.Printf("Error sending message: %v", err)
+		if errors.Is(err, chatService.ErrChatAccessDenied) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to send message"})
 		return
 	}
@@ -183,9 +188,13 @@ func (h *ChatHandler) GetMessagesForChat(c *gin.Context) {
 		return
 	}
 
-	messages, err := h.chatService.GetMessagesForChat(chatID)
+	messages, err := h.chatService.GetMessagesForChat(chatID, userID)
 	if err != nil {
 		log.Printf("Error getting messages for chat %s: %v", chatID, err)
+		if errors.Is(err, chatService.ErrChatAccessDenied) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve messages"})
 		return
 	}
@@ -205,8 +214,7 @@ func (h *ChatHandler) FindOrCreateChatWithUser(c *gin.Context) {
 	}
 
 	var request struct {
-		SelectedUserID   string `json:"selected_user_id" binding:"required"`
-		SelectedUserType string `json:"selected_user_type" binding:"required"`
+		SelectedUserID string `json:"selected_user_id" binding:"required"`
 	}
 
 	if err := c.ShouldBindJSON(&request); err != nil {
@@ -214,12 +222,22 @@ func (h *ChatHandler) FindOrCreateChatWithUser(c *gin.Context) {
 		return
 	}
 
-	chats, err := h.chatService.FindOrCreateChatWithUser(userID, request.SelectedUserID, userType, request.SelectedUserType)
+	chats, err := h.chatService.FindOrCreateChatWithUser(userID, request.SelectedUserID, userType)
 	if err != nil {
 		log.Printf("Error finding/creating chat: %v", err)
 
 		if err.Error() == "you cannot message this doctor without an appointment" {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			return
+		}
+
+		if errors.Is(err, chatService.ErrChatTargetNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Target user not found"})
+			return
+		}
+
+		if errors.Is(err, chatService.ErrChatAccessDenied) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 			return
 		}
 
@@ -251,53 +269,6 @@ func (h *ChatHandler) GetUserImage(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"image_url": imageURL})
-}
-
-func (h *ChatHandler) SearchUsersLegacy(c *gin.Context) {
-	inputName := c.Param("username")
-	currentUserID := c.Param("userId")
-	currentUserType := c.Query("userType")
-
-	if inputName == "" || currentUserID == "" || currentUserType == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Username, userID, and userType are required"})
-		return
-	}
-
-	users, err := h.chatService.SearchUsers(inputName, currentUserID, currentUserType)
-	if err != nil {
-		log.Printf("Error searching users: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to search users"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"users": users})
-}
-
-func (h *ChatHandler) FindOrCreateChatWithUserLegacy(c *gin.Context) {
-	currentUserID := c.Query("currentUserId")
-	selectedUserID := c.Query("selectedUserId")
-	currentUserType := c.Query("currentUserType")
-	selectedUserType := c.Query("selectedUserType")
-
-	if currentUserID == "" || selectedUserID == "" || currentUserType == "" || selectedUserType == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "All user parameters are required"})
-		return
-	}
-
-	chats, err := h.chatService.FindOrCreateChatWithUser(currentUserID, selectedUserID, currentUserType, selectedUserType)
-	if err != nil {
-		log.Printf("Error finding/creating chat: %v", err)
-
-		if err.Error() == "you cannot message this doctor without an appointment" {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
-
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to find or create chat"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"chats": chats})
 }
 
 func (h *ChatHandler) WebSocketHandler(c *gin.Context) {

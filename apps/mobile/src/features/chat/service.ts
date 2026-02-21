@@ -1,6 +1,5 @@
 import { apiFetchAuth } from '@/lib/apiClient';
 import { getApiBaseUrl } from '@/lib/config';
-import type { UserType } from '@/shared/auth';
 
 export type ChatItem = {
   id: string;
@@ -132,30 +131,19 @@ export const chatService = {
     return { presignedUrl: url, key };
   },
 
-  async searchUsers(params: { name: string; userId: string; userType: UserType | string }): Promise<ChatSearchUser[]> {
+  async searchUsers(params: { name: string }): Promise<ChatSearchUser[]> {
     const name = String(params.name || '').trim();
     if (!name) return [];
-    const data = (await apiFetchAuth(
-      `/api/v1/chats/search/${encodeURIComponent(name)}/${encodeURIComponent(params.userId)}${qs({ userType: params.userType })}`
-    )) as any;
+    const data = (await apiFetchAuth(`/api/v1/chats/search${qs({ name })}`)) as any;
     const users = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
     return users as ChatSearchUser[];
   },
 
-  async findOrCreateChat(params: {
-    currentUserId: string;
-    selectedUserId: string;
-    currentUserType: UserType | string;
-    selectedUserType: string;
-  }): Promise<ChatItem[]> {
-    const data = (await apiFetchAuth(
-      `/api/v1/chats/find-or-create${qs({
-        currentUserId: params.currentUserId,
-        selectedUserId: params.selectedUserId,
-        currentUserType: params.currentUserType,
-        selectedUserType: params.selectedUserType,
-      })}`
-    )) as any;
+  async findOrCreateChat(params: { selectedUserId: string }): Promise<ChatItem[]> {
+    const data = (await apiFetchAuth('/api/v1/chats/find-or-create', {
+      method: 'POST',
+      body: JSON.stringify({ selected_user_id: params.selectedUserId }),
+    })) as any;
 
     const chats = Array.isArray(data?.chats) ? data.chats : Array.isArray(data) ? data : [];
     return chats as ChatItem[];
