@@ -29,7 +29,6 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=30, env="ACCESS_TOKEN_EXPIRE_MINUTES")
     
     allowed_origins: List[str] = Field(
-        default=["http://localhost:3000", "http://localhost:8000"],
         env="ALLOWED_ORIGINS"
     )
     
