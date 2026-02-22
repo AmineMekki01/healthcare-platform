@@ -8,6 +8,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"healthcare_backend/pkg/auth"
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/database"
 	"healthcare_backend/pkg/routes"
@@ -37,6 +38,9 @@ func redactQuery(rawURL string) string {
 
 func main() {
 	cfg := config.Load()
+	if err := auth.ValidateSigningSecrets(); err != nil {
+		log.Fatal("Invalid JWT signing configuration: ", err)
+	}
 
 	db, err := database.Initialize(cfg)
 	if err != nil {

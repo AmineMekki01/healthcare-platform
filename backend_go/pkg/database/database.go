@@ -68,8 +68,6 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`,
 
-		`ALTER TABLE IF EXISTS appointments DROP CONSTRAINT IF EXISTS appointments_patient_id_fkey`,
-
 		`CREATE TABLE IF NOT EXISTS doctor_info (
 			doctor_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
 			username VARCHAR(50) UNIQUE NOT NULL,
@@ -428,8 +426,14 @@ func createTables(conn *pgxpool.Pool) error {
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
 			email VARCHAR(255) NOT NULL,
 			token VARCHAR(255) NOT NULL,
-			type VARCHAR(255) NOT NULL
+			type VARCHAR(255) NOT NULL,
+			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			expires_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT (NOW() + INTERVAL '24 hours')
 		)`,
+
+		`CREATE INDEX IF NOT EXISTS idx_verification_tokens_token ON verification_tokens(token)`,
+		`CREATE INDEX IF NOT EXISTS idx_verification_tokens_email_type ON verification_tokens(email, type)`,
+		`CREATE INDEX IF NOT EXISTS idx_verification_tokens_expires_at ON verification_tokens(expires_at)`,
 
 		`CREATE TABLE IF NOT EXISTS auth_sessions (
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),

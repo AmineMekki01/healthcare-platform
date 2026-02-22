@@ -5,6 +5,7 @@ import (
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/testhelpers"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,7 @@ func setupIntegrationTest(t *testing.T) (*AuthService, context.Context, func()) 
 		testDB.CleanupTestUser(ctx, "test.")
 		testDB.CleanupTestUser(ctx, "doctor.")
 		testDB.CleanupTestUser(ctx, "patient.")
+		testDB.CleanupTestUser(ctx, "receptionist.")
 		testDB.CleanupTestUser(ctx, "fullflow@")
 		unlock()
 	}
@@ -193,12 +195,39 @@ func TestRequestPasswordReset_Integration_ExistingPatient(t *testing.T) {
 }
 
 func TestRequestPasswordReset_Integration_NonExistentUser(t *testing.T) {
-	service, _, cleanup := setupIntegrationTest(t)
+	service, ctx, cleanup := setupIntegrationTest(t)
 	defer cleanup()
 
 	err := service.RequestPasswordReset("nonexistent@test.com")
-	assert.Error(t, err, "Should fail for non-existent user")
-	assert.Contains(t, err.Error(), "user not found", "Error should mention user not found")
+	assert.NoError(t, err, "Should not disclose whether account exists")
+
+	var tokenCount int
+	err = testDB.Pool.QueryRow(ctx,
+		"SELECT COUNT(*) FROM verification_tokens WHERE email = $1 AND type = $2",
+		"nonexistent@test.com", "Password Reset").Scan(&tokenCount)
+	require.NoError(t, err)
+	assert.Equal(t, 0, tokenCount, "No reset token should be created for unknown email")
+}
+
+func TestRequestPasswordReset_Integration_ExistingReceptionist(t *testing.T) {
+	service, ctx, cleanup := setupIntegrationTest(t)
+	defer cleanup()
+
+	email := "receptionist.reset@test.com"
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.DefaultCost)
+
+	err := testDB.CreateTestReceptionist(ctx, email, string(hashedPassword), "Rita", "Reset", true)
+	require.NoError(t, err)
+
+	err = service.RequestPasswordReset(email)
+	assert.NoError(t, err)
+
+	var tokenCount int
+	err = testDB.Pool.QueryRow(ctx,
+		"SELECT COUNT(*) FROM verification_tokens WHERE email = $1 AND type = $2",
+		email, "Password Reset").Scan(&tokenCount)
+	require.NoError(t, err)
+	assert.Equal(t, 1, tokenCount, "Password reset token should be created for receptionist")
 }
 
 func TestUpdatePassword_Integration_ValidTokenDoctor(t *testing.T) {
@@ -266,6 +295,34 @@ func TestUpdatePassword_Integration_ValidTokenPatient(t *testing.T) {
 	assert.NoError(t, err, "New password should match")
 }
 
+func TestUpdatePassword_Integration_ValidTokenReceptionist(t *testing.T) {
+	service, ctx, cleanup := setupIntegrationTest(t)
+	defer cleanup()
+
+	email := "receptionist.update@test.com"
+	oldPassword := "oldReceptionistPass123"
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(oldPassword), bcrypt.DefaultCost)
+
+	err := testDB.CreateTestReceptionist(ctx, email, string(hashedPassword), "Rita", "UpdateReceptionist", true)
+	require.NoError(t, err)
+
+	token := "receptionist-reset-token-321"
+	err = testDB.CreateVerificationToken(ctx, email, token, "Password Reset")
+	require.NoError(t, err)
+
+	newPassword := "newReceptionistPassword789"
+	err = service.UpdatePassword(token, newPassword)
+	assert.NoError(t, err, "Should update receptionist password successfully")
+
+	var updatedHashedPassword string
+	err = testDB.Pool.QueryRow(ctx,
+		"SELECT hashed_password FROM receptionists WHERE email = $1", email).Scan(&updatedHashedPassword)
+	require.NoError(t, err)
+
+	err = bcrypt.CompareHashAndPassword([]byte(updatedHashedPassword), []byte(newPassword))
+	assert.NoError(t, err, "New receptionist password should match")
+}
+
 func TestUpdatePassword_Integration_InvalidToken(t *testing.T) {
 	service, _, cleanup := setupIntegrationTest(t)
 	defer cleanup()
@@ -273,6 +330,42 @@ func TestUpdatePassword_Integration_InvalidToken(t *testing.T) {
 	err := service.UpdatePassword("invalid-token", "newPassword123")
 	assert.Error(t, err, "Should fail with invalid token")
 	assert.Contains(t, err.Error(), "invalid or expired token", "Error should mention invalid token")
+}
+
+func TestUpdatePassword_Integration_ExpiredToken(t *testing.T) {
+	service, ctx, cleanup := setupIntegrationTest(t)
+	defer cleanup()
+
+	email := "doctor.expired-reset@test.com"
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.DefaultCost)
+	err := testDB.CreateTestDoctor(ctx, email, string(hashedPassword), "John", "ExpiredReset", true)
+	require.NoError(t, err)
+
+	token := "expired-reset-token-001"
+	err = testDB.CreateVerificationTokenWithExpiry(ctx, email, token, "Password Reset", time.Now().Add(-1*time.Minute))
+	require.NoError(t, err)
+
+	err = service.UpdatePassword(token, "newPassword456")
+	assert.Error(t, err, "Expired reset token should be rejected")
+	assert.Contains(t, err.Error(), "invalid or expired token")
+}
+
+func TestActivateAccount_Integration_ExpiredToken(t *testing.T) {
+	service, ctx, cleanup := setupIntegrationTest(t)
+	defer cleanup()
+
+	email := "doctor.expired-activation@test.com"
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.DefaultCost)
+	err := testDB.CreateTestDoctor(ctx, email, string(hashedPassword), "John", "ExpiredActivation", false)
+	require.NoError(t, err)
+
+	token := "expired-activation-token-001"
+	err = testDB.CreateVerificationTokenWithExpiry(ctx, email, token, "Account Validation", time.Now().Add(-1*time.Minute))
+	require.NoError(t, err)
+
+	err = service.ActivateAccount(token)
+	assert.Error(t, err, "Expired activation token should be rejected")
+	assert.Contains(t, err.Error(), "no longer valid")
 }
 
 func TestUpdatePassword_Integration_EmptyFields(t *testing.T) {

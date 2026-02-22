@@ -19,17 +19,16 @@ import (
 func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
 
-	os.Setenv("JWT_SECRET", "test-jwt-secret-key-for-testing")
-	os.Setenv("REFRESH_SECRET", "test-refresh-secret-key-for-testing")
+	os.Setenv("JWT_SECRET_KEY", "test-jwt-secret-key-for-testing")
+	os.Setenv("REFRESH_SECRET_KEY", "test-refresh-secret-key-for-testing")
 
-	auth.JWTSecret = []byte(os.Getenv("JWT_SECRET"))
-	auth.RefreshSecret = []byte(os.Getenv("REFRESH_SECRET"))
-	jwtSecret = auth.JWTSecret
+	auth.JWTSecret = []byte(os.Getenv("JWT_SECRET_KEY"))
+	auth.RefreshSecret = []byte(os.Getenv("REFRESH_SECRET_KEY"))
 
 	code := m.Run()
 
-	os.Unsetenv("JWT_SECRET")
-	os.Unsetenv("REFRESH_SECRET")
+	os.Unsetenv("JWT_SECRET_KEY")
+	os.Unsetenv("REFRESH_SECRET_KEY")
 
 	os.Exit(code)
 }

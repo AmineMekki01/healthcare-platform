@@ -28,7 +28,10 @@ type Config struct {
 	SMTPHost     string
 	SMTPPort     string
 
-	JWTSecretKey string
+	JWTSecretKey     string
+	RefreshSecretKey string
+
+	FrontendBaseURL string
 
 	AppEnv string
 
@@ -61,7 +64,10 @@ func Load() *Config {
 		SMTPHost:     getEnv("SMTP_HOST", ""),
 		SMTPPort:     getEnv("SMTP_PORT", ""),
 
-		JWTSecretKey: getEnv("JWT_SECRET_KEY", ""),
+		JWTSecretKey:     getEnv("JWT_SECRET_KEY", ""),
+		RefreshSecretKey: getEnv("REFRESH_SECRET_KEY", ""),
+
+		FrontendBaseURL: getEnv("FRONTEND_BASE_URL", "http://localhost:3000"),
 
 		AppEnv: getEnv("APP_ENV", ""),
 
