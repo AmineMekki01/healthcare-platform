@@ -16,6 +16,11 @@ const LanguagePill = ({ active, label, onPress }: { active: boolean; label: stri
   );
 };
 
+const accountTypeCardShadowStyle =
+  Platform.OS === 'web'
+    ? { boxShadow: '0px 8px 14px rgba(0, 0, 0, 0.06)' }
+    : { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } };
+
 const TypeButton = ({
   label,
   active,
@@ -115,7 +120,7 @@ export default function LoginScreen() {
       <View className="px-5 pt-7">
         <View
           className="rounded-3xl bg-hc-surface p-5"
-          style={{ shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } }}
+          style={accountTypeCardShadowStyle}
         >
           <Text className="text-base font-extrabold text-hc-text">{t('auth.accountType', { defaultValue: 'Account Type' })}</Text>
           <View className="mt-4 flex-row flex-wrap -mx-1">

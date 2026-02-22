@@ -62,11 +62,7 @@ function SidebarItem(props: {
           borderRadius: 12,
           backgroundColor: active ? UI.activeBg : hovered ? UI.hoverBg : 'transparent',
           marginBottom: 6,
-          shadowColor: active ? UI.activeBg : 'transparent',
-          shadowOpacity: active ? 0.2 : 0,
-          shadowRadius: active ? 10 : 0,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: active ? 2 : 0,
+          boxShadow: active ? '0px 6px 10px rgba(79, 70, 229, 0.2)' : 'none',
         })}
         accessibilityRole="button"
         accessibilityLabel={item.label}
@@ -104,11 +100,7 @@ function SidebarItem(props: {
             paddingVertical: 8,
             backgroundColor: '#0F172A',
             borderRadius: 10,
-            shadowColor: '#0F172A',
-            shadowOpacity: 0.15,
-            shadowRadius: 12,
-            shadowOffset: { width: 0, height: 6 },
-            elevation: 3,
+            boxShadow: '0px 6px 12px rgba(15, 23, 42, 0.15)',
             zIndex: 50,
           }}
         >
@@ -264,11 +256,7 @@ export default function TabLayout() {
           borderRightColor: UI.border,
           paddingTop: 18,
           paddingHorizontal: 10,
-          shadowColor: '#0F172A',
-          shadowOpacity: 0.04,
-          shadowRadius: 18,
-          shadowOffset: { width: 6, height: 0 },
-          elevation: 1,
+          boxShadow: '6px 0px 18px rgba(15, 23, 42, 0.04)',
           justifyContent: 'space-between',
         }}
       >
@@ -402,11 +390,7 @@ export default function TabLayout() {
                   borderColor: UI.border,
                   borderRadius: 14,
                   padding: 8,
-                  shadowColor: '#0F172A',
-                  shadowOpacity: 0.12,
-                  shadowRadius: 16,
-                  shadowOffset: { width: 0, height: 10 },
-                  elevation: 4,
+                  boxShadow: '0px 10px 16px rgba(15, 23, 42, 0.12)',
                   zIndex: 100,
                   minWidth: collapsed ? 170 : undefined,
                 }}
@@ -481,7 +465,6 @@ export default function TabLayout() {
           <Tabs.Screen name="chatbot" options={{ title: t('tabs.chatbot'), href: isDoctor ? '/(tabs)/chatbot' : null }} />
           <Tabs.Screen name="messages" options={{ title: t('tabs.messages') }} />
           <Tabs.Screen name="reports" options={{ title: t('tabs.reports') }} />
-          <Tabs.Screen name="jobOffers" options={{ title: t('tabs.jobOffers') }} />
           <Tabs.Screen
             name="staff-management"
             options={{

@@ -86,7 +86,7 @@ const KpiItem = ({ value, label }: { value: string; label: string }) => {
 const LandingFeatureTile = ({ icon, title, body }: { icon: React.ComponentProps<typeof FontAwesome>['name']; title: string; body: string }) => {
   return (
     <View className="w-1/2 p-2">
-      <View className="rounded-3xl bg-white p-4 shadow-sm" style={{ shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } }}>
+      <View className="rounded-3xl bg-white p-4 shadow-sm" style={softCardShadowStyle}>
         <View className="h-10 w-10 items-center justify-center rounded-2xl bg-hc-surface">
           <FontAwesome name={icon} size={18} color="#4F46E5" />
         </View>
@@ -100,7 +100,7 @@ const LandingFeatureTile = ({ icon, title, body }: { icon: React.ComponentProps<
 const ImpactCard = ({ icon, title, body }: { icon: React.ComponentProps<typeof FontAwesome>['name']; title: string; body: string }) => {
   return (
     <View className="w-full p-2">
-      <View className="rounded-3xl bg-white p-5 shadow-sm" style={{ shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } }}>
+      <View className="rounded-3xl bg-white p-5 shadow-sm" style={softCardShadowStyle}>
         <View className="flex-row items-start gap-3">
           <View className="h-10 w-10 items-center justify-center rounded-2xl bg-hc-surface">
             <FontAwesome name={icon} size={18} color="#4F46E5" />
@@ -122,6 +122,16 @@ const FooterLink = ({ label, onPress }: { label: string; onPress: () => void }) 
     </Pressable>
   );
 };
+
+const softCardShadowStyle =
+  Platform.OS === 'web'
+    ? { boxShadow: '0px 6px 10px rgba(0, 0, 0, 0.06)' }
+    : { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } };
+
+const heroMediaShadowStyle =
+  Platform.OS === 'web'
+    ? { boxShadow: '0px 10px 18px rgba(0, 0, 0, 0.18)' }
+    : { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 10 } };
 
 const LanguagePill = ({
   active,
@@ -380,7 +390,7 @@ export default function HomeScreen() {
           <View className={isWide ? 'w-[420px]' : 'mt-7'}>
             <View
               className="overflow-hidden rounded-3xl border border-white/15 bg-white/5"
-              style={{ shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 10 } }}
+              style={heroMediaShadowStyle}
             >
               <Image
                 source={HERO_IMAGE}
