@@ -47,6 +47,12 @@ func (s *MedicalRecordsService) CreateFolder(fileFolder *models.FileFolder) erro
 		return fmt.Errorf("could not generate folder UUID: %v", err)
 	}
 
+	safeFolderName, err := utils.SanitizeStorageName(fileFolder.Name)
+	if err != nil {
+		return fmt.Errorf("invalid folder name")
+	}
+	fileFolder.Name = safeFolderName
+
 	fileFolder.ID = folderUUID.String()
 	fileFolder.CreatedAt = time.Now()
 	fileFolder.UpdatedAt = time.Now()
@@ -118,14 +124,20 @@ func (s *MedicalRecordsService) UploadFile(fileInfo *models.FileFolder, file io.
 	fileInfo.UpdatedAt = time.Now()
 	fileInfo.Size = fileSize
 
+	safeFileName, err := utils.SanitizeStorageName(fileInfo.Name)
+	if err != nil {
+		return fmt.Errorf("invalid file name")
+	}
+	fileInfo.Name = safeFileName
+
 	if fileInfo.ParentID != nil && *fileInfo.ParentID != "" {
 		parentFolderPath, err := s.getParentFolderPath(*fileInfo.ParentID)
 		if err != nil {
 			return fmt.Errorf("error retrieving parent folder path: %v", err)
 		}
-		fileInfo.Path = fmt.Sprintf("records/my-records/%s/%s/%s", fileInfo.UserID, parentFolderPath, fileInfo.Name)
+		fileInfo.Path = path.Join("records", "my-records", fileInfo.UserID, parentFolderPath, fileInfo.Name)
 	} else {
-		fileInfo.Path = fmt.Sprintf("records/my-records/%s/%s", fileInfo.UserID, fileInfo.Name)
+		fileInfo.Path = path.Join("records", "my-records", fileInfo.UserID, fileInfo.Name)
 	}
 
 	fileInfo.Path = filepath.ToSlash(fileInfo.Path)
@@ -147,7 +159,7 @@ func (s *MedicalRecordsService) UploadFile(fileInfo *models.FileFolder, file io.
 
 	fileInfo.IncludedInRAG = (fileInfo.FolderType == models.FolderTypeClinical)
 
-	_, err := s.db.Exec(context.Background(),
+	_, err = s.db.Exec(context.Background(),
 		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
 		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG)
 	if err != nil {
@@ -231,7 +243,7 @@ func (s *MedicalRecordsService) DownloadMultipleFiles(fileIDs []string) (io.Read
 		var ext *string
 
 		err = conn.QueryRow(context.Background(),
-			"SELECT id, name, path, type, extension FROM folder_file_info WHERE id = $1", fileID).Scan(&file.ID, &file.Name, &file.Path, &file.Type, &ext)
+			"SELECT id, name, path, type, extension, size FROM folder_file_info WHERE id = $1", fileID).Scan(&file.ID, &file.Name, &file.Path, &file.Type, &ext, &file.Size)
 		if err != nil {
 			if err == pgx.ErrNoRows {
 				log.Printf("File not found with ID: %s, skipping", fileID)
@@ -321,6 +333,12 @@ func (s *MedicalRecordsService) DeleteFolderAndContents(folderID string) error {
 }
 
 func (s *MedicalRecordsService) RenameFileOrFolder(id, newName string) error {
+	safeName, err := utils.SanitizeStorageName(newName)
+	if err != nil {
+		return fmt.Errorf("invalid name")
+	}
+	newName = safeName
+
 	tx, err := s.db.Begin(context.Background())
 	if err != nil {
 		return fmt.Errorf("could not begin transaction: %v", err)
@@ -792,7 +810,21 @@ func (s *MedicalRecordsService) ShareDocumentToPatient(fileInfo *models.FileFold
 	fileInfo.UpdatedAt = time.Now()
 	fileInfo.Size = fileSize
 
-	fileInfo.Path = fmt.Sprintf("records/medical-records/%s/%s/%s", fileInfo.UserID, folderName, fileInfo.Name)
+	safeFileName, err := utils.SanitizeStorageName(fileInfo.Name)
+	if err != nil {
+		return fmt.Errorf("invalid file name")
+	}
+	fileInfo.Name = safeFileName
+
+	safeFolderName := "clinical-documents"
+	if strings.TrimSpace(folderName) != "" {
+		safeFolderName, err = utils.SanitizeStorageName(folderName)
+		if err != nil {
+			return fmt.Errorf("invalid folder name")
+		}
+	}
+
+	fileInfo.Path = path.Join("records", "medical-records", fileInfo.UserID, safeFolderName, fileInfo.Name)
 	fileInfo.Path = filepath.ToSlash(fileInfo.Path)
 
 	if err := s.uploadFileToS3(fileInfo.Path, file, fileSize, contentType); err != nil {
@@ -812,7 +844,7 @@ func (s *MedicalRecordsService) ShareDocumentToPatient(fileInfo *models.FileFold
 
 	fileInfo.IncludedInRAG = (fileInfo.FolderType == models.FolderTypeClinical)
 
-	_, err := s.db.Exec(context.Background(),
+	_, err = s.db.Exec(context.Background(),
 		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
 		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG)
 	if err != nil {
@@ -911,10 +943,15 @@ func (s *MedicalRecordsService) renameS3Folder(oldPath, newPath string) error {
 		return fmt.Errorf("error getting S3 client: %w", err)
 	}
 
-	resp, err := client.ListObjectsV2(context.TODO(), &s3.ListObjectsV2Input{
+	listInput := &s3.ListObjectsV2Input{
 		Bucket: aws.String(bucket),
 		Prefix: aws.String(prefix),
-	})
+	}
+	if owner := strings.TrimSpace(os.Getenv("S3_EXPECTED_BUCKET_OWNER")); owner != "" {
+		listInput.ExpectedBucketOwner = aws.String(owner)
+	}
+
+	resp, err := client.ListObjectsV2(context.TODO(), listInput)
 	if err != nil {
 		return fmt.Errorf("error listing S3 objects: %w", err)
 	}
@@ -938,6 +975,7 @@ func (s *MedicalRecordsService) renameS3Folder(oldPath, newPath string) error {
 func (s *MedicalRecordsService) createZipFromFolder(folderPath string) (string, error) {
 	zipFileName := fmt.Sprintf("%s.zip", uuid.New().String())
 	zipFilePath := filepath.Join(os.TempDir(), zipFileName)
+	guard := newZipBuildGuard()
 
 	newZipFile, err := os.Create(zipFilePath)
 	if err != nil {
@@ -948,7 +986,7 @@ func (s *MedicalRecordsService) createZipFromFolder(folderPath string) (string, 
 	zipWriter := zip.NewWriter(newZipFile)
 	defer zipWriter.Close()
 
-	err = s.addFilesToZip(zipWriter, folderPath, "")
+	err = s.addFilesToZipWithGuard(zipWriter, folderPath, "", guard)
 	if err != nil {
 		return "", err
 	}
@@ -959,6 +997,7 @@ func (s *MedicalRecordsService) createZipFromFolder(folderPath string) (string, 
 func (s *MedicalRecordsService) createZipFromMultipleFiles(files []models.FileFolder) (string, error) {
 	zipFileName := fmt.Sprintf("multiple_files_%s.zip", uuid.New().String())
 	zipFilePath := filepath.Join(os.TempDir(), zipFileName)
+	guard := newZipBuildGuard()
 
 	newZipFile, err := os.Create(zipFilePath)
 	if err != nil {
@@ -970,21 +1009,33 @@ func (s *MedicalRecordsService) createZipFromMultipleFiles(files []models.FileFo
 	defer zipWriter.Close()
 
 	for _, file := range files {
+		if err := guard.checkTimeout(); err != nil {
+			return "", err
+		}
 
 		if file.Type == "folder" {
-			err = s.addFilesToZip(zipWriter, file.Path, file.Name)
+			err = s.addFilesToZipWithGuard(zipWriter, file.Path, file.Name, guard)
 			if err != nil {
-				log.Printf("Error adding folder %s to zip: %v", file.Name, err)
-				continue
+				return "", fmt.Errorf("error adding folder %s to zip: %w", file.Name, err)
 			}
 		} else {
+			if err := guard.addFile(file.Size); err != nil {
+				return "", err
+			}
+
 			fileReader, err := s.downloadFileFromS3(file.Path)
 			if err != nil {
 				log.Printf("Error downloading file %s from S3: %v", file.Name, err)
 				continue
 			}
 
-			f, err := zipWriter.Create(file.Name)
+			entryName, err := safeZipEntryName(file.Name)
+			if err != nil {
+				fileReader.Close()
+				return "", err
+			}
+
+			f, err := zipWriter.Create(entryName)
 			if err != nil {
 				fileReader.Close()
 				log.Printf("Error creating zip entry for %s: %v", file.Name, err)
@@ -1004,7 +1055,7 @@ func (s *MedicalRecordsService) createZipFromMultipleFiles(files []models.FileFo
 	return zipFilePath, nil
 }
 
-func (s *MedicalRecordsService) addFilesToZip(zipWriter *zip.Writer, basePath, baseInZip string) error {
+func (s *MedicalRecordsService) addFilesToZipWithGuard(zipWriter *zip.Writer, basePath, baseInZip string, guard *zipBuildGuard) error {
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	normalizedBasePath := filepath.ToSlash(basePath)
 	prefix := strings.TrimSuffix(normalizedBasePath, "/marker.txt")
@@ -1014,16 +1065,25 @@ func (s *MedicalRecordsService) addFilesToZip(zipWriter *zip.Writer, basePath, b
 		return fmt.Errorf("error getting S3 client: %w", err)
 	}
 
-	resp, err := client.ListObjectsV2(context.TODO(), &s3.ListObjectsV2Input{
+	listInput := &s3.ListObjectsV2Input{
 		Bucket: aws.String(bucket),
 		Prefix: aws.String(prefix),
-	})
+	}
+	if owner := strings.TrimSpace(os.Getenv("S3_EXPECTED_BUCKET_OWNER")); owner != "" {
+		listInput.ExpectedBucketOwner = aws.String(owner)
+	}
+
+	resp, err := client.ListObjectsV2(context.TODO(), listInput)
 	if err != nil {
 		return fmt.Errorf("error listing S3 objects: %v", err)
 	}
 
 	filesAdded := 0
 	for _, item := range resp.Contents {
+		if err := guard.checkTimeout(); err != nil {
+			return err
+		}
+
 		key := *item.Key
 
 		if strings.HasSuffix(key, "/marker.txt") || strings.HasSuffix(key, "marker.txt") {
@@ -1034,17 +1094,31 @@ func (s *MedicalRecordsService) addFilesToZip(zipWriter *zip.Writer, basePath, b
 
 		if strings.HasSuffix(key, "/") {
 			newBaseInZip := filepath.Join(baseInZip, relativePath)
-			err = s.addFilesToZip(zipWriter, key, newBaseInZip)
+			err = s.addFilesToZipWithGuard(zipWriter, key, newBaseInZip, guard)
 			if err != nil {
 				return err
 			}
 		} else {
+			itemSize := int64(0)
+			if item.Size != nil {
+				itemSize = *item.Size
+			}
+			if err := guard.addFile(itemSize); err != nil {
+				return err
+			}
+
 			fileReader, err := utils.DownloadFromS3(key)
 			if err != nil {
 				return fmt.Errorf("error getting S3 object: %v", err)
 			}
 
-			f, err := zipWriter.Create(filepath.Join(baseInZip, relativePath))
+			entryName, err := safeZipEntryName(filepath.Join(baseInZip, relativePath))
+			if err != nil {
+				fileReader.Close()
+				return err
+			}
+
+			f, err := zipWriter.Create(entryName)
 			if err != nil {
 				fileReader.Close()
 				return fmt.Errorf("error creating zip entry: %v", err)
@@ -1060,4 +1134,70 @@ func (s *MedicalRecordsService) addFilesToZip(zipWriter *zip.Writer, basePath, b
 		}
 	}
 	return nil
+}
+
+type zipBuildGuard struct {
+	startedAt   time.Time
+	maxFiles    int
+	maxBytes    int64
+	maxDuration time.Duration
+	fileCount   int
+	totalBytes  int64
+}
+
+func newZipBuildGuard() *zipBuildGuard {
+	return &zipBuildGuard{
+		startedAt:   time.Now(),
+		maxFiles:    utils.ZipDownloadMaxFiles(),
+		maxBytes:    utils.ZipDownloadMaxBytes(),
+		maxDuration: utils.ZipDownloadMaxDuration(),
+	}
+}
+
+func (g *zipBuildGuard) addFile(size int64) error {
+	if err := g.checkTimeout(); err != nil {
+		return err
+	}
+
+	g.fileCount++
+	if size > 0 {
+		g.totalBytes += size
+	}
+
+	if g.fileCount > g.maxFiles {
+		return fmt.Errorf("zip generation limit exceeded: max %d files", g.maxFiles)
+	}
+	if g.totalBytes > g.maxBytes {
+		return fmt.Errorf("zip generation limit exceeded: max %d bytes", g.maxBytes)
+	}
+
+	return nil
+}
+
+func (g *zipBuildGuard) checkTimeout() error {
+	if g.maxDuration <= 0 {
+		return nil
+	}
+	if time.Since(g.startedAt) > g.maxDuration {
+		return fmt.Errorf("zip generation timed out after %s", g.maxDuration)
+	}
+	return nil
+}
+
+func safeZipEntryName(raw string) (string, error) {
+	cleaned := path.Clean(filepath.ToSlash(strings.TrimSpace(raw)))
+	cleaned = strings.TrimPrefix(cleaned, "/")
+
+	if cleaned == "" || cleaned == "." {
+		return "", fmt.Errorf("invalid zip entry name")
+	}
+
+	segments := strings.Split(cleaned, "/")
+	for _, seg := range segments {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("invalid zip entry name")
+		}
+	}
+
+	return cleaned, nil
 }

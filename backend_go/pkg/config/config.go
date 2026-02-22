@@ -20,10 +20,13 @@ type Config struct {
 
 	ServerPort string
 
-	S3BucketName string
-	AWSRegion    string
-	AWSAccessKey string
-	AWSSecretKey string
+	S3BucketName  string
+	AWSRegion     string
+	AWSAccessKey  string
+	AWSSecretKey  string
+	S3SSEMode     string
+	S3SSEKMSKey   string
+	S3BucketOwner string
 
 	SMTPEmail    string
 	SMTPPassword string
@@ -64,10 +67,13 @@ func Load() *Config {
 
 		ServerPort: getEnv("SERVER_PORT", ""),
 
-		S3BucketName: getEnv("S3_BUCKET_NAME", ""),
-		AWSRegion:    getEnv("AWS_REGION", ""),
-		AWSAccessKey: getEnv("AWS_ACCESS_KEY", ""),
-		AWSSecretKey: getEnv("AWS_SECRET_KEY", ""),
+		S3BucketName:  getEnv("S3_BUCKET_NAME", ""),
+		AWSRegion:     getEnv("AWS_REGION", ""),
+		AWSAccessKey:  getEnv("AWS_ACCESS_KEY", ""),
+		AWSSecretKey:  getEnv("AWS_SECRET_KEY", ""),
+		S3SSEMode:     getEnv("S3_SSE_MODE", "AES256"),
+		S3SSEKMSKey:   getEnv("S3_SSE_KMS_KEY_ID", ""),
+		S3BucketOwner: getEnv("S3_EXPECTED_BUCKET_OWNER", ""),
 
 		SMTPEmail:    getEnv("SMTP_EMAIL", ""),
 		SMTPPassword: getEnv("SMTP_EMAIL_PASSWORD", ""),
@@ -95,6 +101,32 @@ func (c *Config) ValidatePerimeterConfig() error {
 		return fmt.Errorf("WS_ALLOWED_ORIGINS is required in production")
 	}
 	return nil
+}
+
+func (c *Config) ValidateStorageConfig() error {
+	if !strings.EqualFold(c.AppEnv, "production") {
+		return nil
+	}
+
+	if strings.TrimSpace(c.S3BucketName) == "" {
+		return fmt.Errorf("S3_BUCKET_NAME is required in production")
+	}
+	if strings.TrimSpace(c.S3BucketOwner) == "" {
+		return fmt.Errorf("S3_EXPECTED_BUCKET_OWNER is required in production")
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(c.S3SSEMode))
+	switch mode {
+	case "", "aes256":
+		return nil
+	case "aws:kms", "kms", "aws_kms":
+		if strings.TrimSpace(c.S3SSEKMSKey) == "" {
+			return fmt.Errorf("S3_SSE_KMS_KEY_ID is required when S3_SSE_MODE=aws:kms")
+		}
+		return nil
+	default:
+		return fmt.Errorf("invalid S3_SSE_MODE value: %s", c.S3SSEMode)
+	}
 }
 
 func getEnv(key, fallback string) string {

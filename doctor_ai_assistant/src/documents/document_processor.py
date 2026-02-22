@@ -1,6 +1,9 @@
 import io
 import hashlib
-from typing import Dict, Any
+from typing import Dict, Any, Optional
+import re
+import zipfile
+from pathlib import PurePath
 import tiktoken
 import PyPDF2
 import docx
@@ -9,6 +12,7 @@ import pytesseract
 
 from src.shared.logs import logger
 from src.chat.constants import ModelsEnum
+from src.config import settings
 
 class DocumentProcessor:
     """
@@ -20,13 +24,22 @@ class DocumentProcessor:
         
         self.supported_types = {
             'application/pdf': self._extract_pdf_text,
-            'application/msword': self._extract_docx_text,
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document': self._extract_docx_text,
             'text/plain': self._extract_text_file,
             'image/jpeg': self._extract_image_text,
-            'image/jpg': self._extract_image_text,
             'image/png': self._extract_image_text
         }
+
+        self.allowed_mime_by_extension = {
+            '.pdf': {'application/pdf'},
+            '.docx': {'application/vnd.openxmlformats-officedocument.wordprocessingml.document'},
+            '.txt': {'text/plain'},
+            '.png': {'image/png'},
+            '.jpg': {'image/jpeg'},
+            '.jpeg': {'image/jpeg'},
+        }
+
+        self._unsafe_filename_pattern = re.compile(r"[^a-zA-Z0-9._-]+")
     
     async def process_document(self, file_content: bytes, filename: str, mime_type: str) -> Dict[str, Any]:
         """
@@ -41,7 +54,9 @@ class DocumentProcessor:
             Dictionary containing extracted text, token count, and metadata
         """
         try:
-            extracted_text = await self._extract_text(file_content, mime_type)
+            validated_upload = self.validate_upload(file_content, filename, mime_type)
+
+            extracted_text = await self._extract_text(file_content, validated_upload['mime_type'])
             
             if not extracted_text.strip():
                 raise ValueError("No text content could be extracted from the document")
@@ -51,8 +66,9 @@ class DocumentProcessor:
             content_hash = self._generate_content_hash(extracted_text)
             
             metadata = {
-                'filename': filename,
-                'mime_type': mime_type,
+                'filename': validated_upload['filename'],
+                'mime_type': validated_upload['mime_type'],
+                'extension': validated_upload['extension'],
                 'file_size': len(file_content),
                 'token_count': token_count,
                 'content_hash': content_hash,
@@ -61,13 +77,56 @@ class DocumentProcessor:
                 'extracted_text': extracted_text
             }
             
-            logger.info(f"Processed document {filename}: {token_count} tokens, {len(extracted_text)} chars")
+            logger.info(f"Processed document {validated_upload['filename']}: {token_count} tokens, {len(extracted_text)} chars")
             
             return metadata
             
         except Exception as e:
             logger.error(f"Failed to process document {filename}: {e}")
             raise ValueError(f"Document processing failed: {str(e)}")
+
+    def validate_upload(self, file_content: bytes, filename: str, declared_mime_type: Optional[str]) -> Dict[str, str]:
+        safe_filename = self._sanitize_filename(filename)
+
+        if not file_content:
+            raise ValueError("File is empty")
+
+        max_file_size = max(int(settings.max_file_size), 1)
+        if len(file_content) > max_file_size:
+            raise ValueError(f"File exceeds maximum allowed size of {max_file_size} bytes")
+
+        extension = PurePath(safe_filename).suffix.lower()
+        if not extension:
+            raise ValueError("File extension is required")
+
+        allowed_extensions = {
+            self._normalize_extension(value)
+            for value in settings.allowed_file_types
+            if self._normalize_extension(value)
+        }
+        if extension not in allowed_extensions:
+            allowed_sorted = ", ".join(sorted(allowed_extensions))
+            raise ValueError(f"File extension '{extension}' is not allowed. Allowed: {allowed_sorted}")
+
+        detected_mime = self._detect_mime_by_extension(file_content, extension)
+        allowed_mimes = self.allowed_mime_by_extension.get(extension, set())
+        if detected_mime not in allowed_mimes:
+            raise ValueError(f"Detected content type '{detected_mime}' does not match extension '{extension}'")
+
+        declared_mime = self._normalize_mime_type(declared_mime_type)
+        if declared_mime and declared_mime not in allowed_mimes and declared_mime not in {
+            'application/octet-stream',
+            'binary/octet-stream',
+        }:
+            raise ValueError(
+                f"Declared content type '{declared_mime}' does not match extension '{extension}'"
+            )
+
+        return {
+            'filename': safe_filename,
+            'extension': extension,
+            'mime_type': detected_mime,
+        }
     
     async def _extract_text(self, file_content: bytes, mime_type: str) -> str:
         """Extract text based on MIME type"""
@@ -144,6 +203,100 @@ class DocumentProcessor:
         except Exception as e:
             logger.error(f"Image OCR failed: {e}")
             raise ValueError("Failed to extract text from image")
+
+    def _sanitize_filename(self, filename: str) -> str:
+        base = PurePath((filename or '').replace('\\', '/')).name.strip()
+        if not base or base in {'.', '..'}:
+            raise ValueError('Invalid filename')
+
+        extension = PurePath(base).suffix.lower()
+        stem = base[:-len(extension)] if extension else base
+        stem = self._unsafe_filename_pattern.sub('_', stem).strip(' ._-')
+        if not stem:
+            stem = 'document'
+
+        max_len = 180
+        if extension and len(stem) + len(extension) > max_len:
+            stem = stem[: max_len - len(extension)]
+        elif not extension and len(stem) > max_len:
+            stem = stem[:max_len]
+
+        safe = f"{stem}{extension}"
+        return safe
+
+    def _normalize_extension(self, value: Optional[str]) -> str:
+        if not value:
+            return ''
+        normalized = value.strip().lower()
+        if not normalized:
+            return ''
+        if not normalized.startswith('.'):
+            normalized = f'.{normalized}'
+        return normalized
+
+    def _normalize_mime_type(self, value: Optional[str]) -> str:
+        if not value:
+            return ''
+        mime = value.split(';', 1)[0].strip().lower()
+        if mime == 'image/jpg':
+            return 'image/jpeg'
+        return mime
+
+    def _detect_mime_by_extension(self, file_content: bytes, extension: str) -> str:
+        if extension == '.pdf':
+            if not file_content.startswith(b'%PDF-'):
+                raise ValueError('Uploaded content is not a valid PDF file')
+            return 'application/pdf'
+
+        if extension == '.png':
+            png_sig = b'\x89PNG\r\n\x1a\n'
+            if len(file_content) < len(png_sig) or file_content[: len(png_sig)] != png_sig:
+                raise ValueError('Uploaded content is not a valid PNG file')
+            return 'image/png'
+
+        if extension in {'.jpg', '.jpeg'}:
+            if len(file_content) < 3 or file_content[0:3] != b'\xff\xd8\xff':
+                raise ValueError('Uploaded content is not a valid JPEG file')
+            return 'image/jpeg'
+
+        if extension == '.docx':
+            if not self._looks_like_docx(file_content):
+                raise ValueError('Uploaded content is not a valid DOCX file')
+            return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+        if extension == '.txt':
+            if not self._looks_like_text(file_content):
+                raise ValueError('Uploaded content is not a valid text file')
+            return 'text/plain'
+
+        raise ValueError(f'Unsupported file extension: {extension}')
+
+    def _looks_like_docx(self, file_content: bytes) -> bool:
+        if len(file_content) < 4 or file_content[:4] != b'PK\x03\x04':
+            return False
+
+        try:
+            with zipfile.ZipFile(io.BytesIO(file_content)) as archive:
+                names = {name.lower() for name in archive.namelist()}
+                has_content_types = '[content_types].xml' in names
+                has_word_content = any(name.startswith('word/') for name in names)
+                return has_content_types and has_word_content
+        except Exception:
+            return False
+
+    def _looks_like_text(self, file_content: bytes) -> bool:
+        sample = file_content[:4096]
+        if b'\x00' in sample:
+            return False
+
+        try:
+            sample.decode('utf-8')
+            return True
+        except UnicodeDecodeError:
+            pass
+
+        printable = sum(1 for b in sample if b in {9, 10, 13} or 32 <= b <= 126)
+        return bool(sample) and (printable / len(sample)) >= 0.9
     
     def _count_tokens(self, text: str) -> int:
         """Count tokens using tiktoken"""

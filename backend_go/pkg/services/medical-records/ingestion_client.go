@@ -25,10 +25,27 @@ type IngestionRequest struct {
 }
 
 type IngestionResponse struct {
-	Message           string `json:"message"`
-	TotalFiles        int    `json:"total_files"`
-	SuccessfulIngests int    `json:"successful_ingests"`
-	FailedIngests     int    `json:"failed_ingests"`
+	Message              string `json:"message"`
+	Summary              string `json:"summary"`
+	TotalFiles           int    `json:"total_files"`
+	SuccessfulIngests    int    `json:"successful_ingests"`
+	SuccessfulIngestions int    `json:"successful_ingestions"`
+	FailedIngests        int    `json:"failed_ingests"`
+	FailedIngestions     int    `json:"failed_ingestions"`
+}
+
+func (r IngestionResponse) successfulCount() int {
+	if r.SuccessfulIngestions > r.SuccessfulIngests {
+		return r.SuccessfulIngestions
+	}
+	return r.SuccessfulIngests
+}
+
+func (r IngestionResponse) failedCount() int {
+	if r.FailedIngestions > r.FailedIngests {
+		return r.FailedIngestions
+	}
+	return r.FailedIngests
 }
 
 func NewIngestionClient(cfg *config.Config) *IngestionClient {
@@ -85,8 +102,15 @@ func (c *IngestionClient) TriggerIngestion(ctx context.Context, patientID, docto
 	if err := json.Unmarshal(body, &ingestionResp); err != nil {
 		log.Printf("Warning: failed to parse ingestion response: %v", err)
 	} else {
-		log.Printf("Ingestion completed: %d/%d files successfully ingested",
-			ingestionResp.SuccessfulIngests, ingestionResp.TotalFiles)
+		successful := ingestionResp.successfulCount()
+		failed := ingestionResp.failedCount()
+		if ingestionResp.Summary != "" {
+			log.Printf("Ingestion completed: %d/%d files successfully ingested (%d failed). %s",
+				successful, ingestionResp.TotalFiles, failed, ingestionResp.Summary)
+		} else {
+			log.Printf("Ingestion completed: %d/%d files successfully ingested (%d failed)",
+				successful, ingestionResp.TotalFiles, failed)
+		}
 	}
 
 	return nil

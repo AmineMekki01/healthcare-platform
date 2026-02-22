@@ -1,6 +1,7 @@
 package medicalrecords
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/models"
 	medicalRecordsService "healthcare_backend/pkg/services/medical-records"
+	"healthcare_backend/pkg/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v4/pgxpool"
@@ -192,7 +194,7 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 		effectiveDoctorID = assignedDoctorID.String
 	}
 
-	err := c.Request.ParseMultipartForm(10 << 20)
+	err := c.Request.ParseMultipartForm(utils.MedicalUploadMaxBytes())
 	if err != nil {
 		log.Printf("Error parsing multipart form: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Could not parse multipart form"})
@@ -206,6 +208,12 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 		return
 	}
 	defer file.Close()
+
+	validatedUpload, err := utils.ValidateAndReadUploadedFile(file, handler, utils.MedicalDocumentUploadPolicy())
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	patientID := c.Request.FormValue("patient_id")
 	category := c.Request.FormValue("category")
@@ -271,19 +279,9 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 	uploadedByUserID := callerUserID.(string)
 	uploadedByRole := callerUserType
 
-	fileInfo.Name = handler.Filename
+	fileInfo.Name = validatedUpload.FileName
 	fileInfo.Type = "file"
-	ext := c.Request.FormValue("fileExt")
-	if ext == "" {
-		if dotIndex := len(handler.Filename) - 1; dotIndex > 0 {
-			for i := dotIndex; i >= 0; i-- {
-				if handler.Filename[i] == '.' {
-					ext = handler.Filename[i+1:]
-					break
-				}
-			}
-		}
-	}
+	ext := strings.TrimPrefix(validatedUpload.Extension, ".")
 	fileInfo.Ext = &ext
 
 	fileInfo.FolderType = models.FolderTypeClinical
@@ -306,7 +304,7 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 		log.Printf("UploadAndShareClinicalDocument: failed to load doctor name: %v", err)
 	}
 
-	if err := h.medicalRecordsService.ShareDocumentToPatient(&fileInfo, file, folderName, handler.Size, handler.Header.Get("Content-Type")); err != nil {
+	if err := h.medicalRecordsService.ShareDocumentToPatient(&fileInfo, bytes.NewReader(validatedUpload.Content), folderName, validatedUpload.Size, validatedUpload.ContentType); err != nil {
 		log.Printf("Error uploading clinical document: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload clinical document"})
 		return

@@ -1,11 +1,13 @@
 package medicalrecords
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 
 	"healthcare_backend/pkg/config"
@@ -172,6 +174,13 @@ func (h *MedicalRecordsHandler) CreateFolder(c *gin.Context) {
 		return
 	}
 
+	safeFolderName, err := utils.SanitizeStorageName(fileFolder.Name)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid folder name"})
+		return
+	}
+	fileFolder.Name = safeFolderName
+
 	fileFolder.UserID = callerUserID.(string)
 	fileFolder.UserType = callerUserType
 
@@ -222,7 +231,7 @@ func (h *MedicalRecordsHandler) UploadFile(c *gin.Context) {
 		}
 	}
 
-	err := c.Request.ParseMultipartForm(10 << 20)
+	err := c.Request.ParseMultipartForm(utils.MedicalUploadMaxBytes())
 	if err != nil {
 		log.Printf("Error parsing multipart form: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Could not parse multipart form"})
@@ -236,6 +245,12 @@ func (h *MedicalRecordsHandler) UploadFile(c *gin.Context) {
 		return
 	}
 	defer file.Close()
+
+	validatedUpload, err := utils.ValidateAndReadUploadedFile(file, handler, utils.MedicalDocumentUploadPolicy())
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	parentFolderID := c.Request.FormValue("parentFolderId")
 	if parentFolderID != "" {
@@ -258,12 +273,12 @@ func (h *MedicalRecordsHandler) UploadFile(c *gin.Context) {
 		fileInfo.ParentID = &parentFolderID
 	}
 
-	fileInfo.Type = c.Request.FormValue("file_type")
-	ext := c.Request.FormValue("file_ext")
+	fileInfo.Type = "file"
+	ext := strings.TrimPrefix(validatedUpload.Extension, ".")
 	fileInfo.Ext = &ext
 	fileInfo.UserID = callerUserID.(string)
 	fileInfo.UserType = callerUserType
-	fileInfo.Name = handler.Filename
+	fileInfo.Name = validatedUpload.FileName
 
 	folderTypeStr := c.Request.FormValue("folder_type")
 	if folderTypeStr != "" {
@@ -293,7 +308,7 @@ func (h *MedicalRecordsHandler) UploadFile(c *gin.Context) {
 	fileInfo.UploadedByUserID = &uploadedByUserID
 	fileInfo.UploadedByRole = &uploadedByRole
 
-	if err := h.medicalRecordsService.UploadFile(&fileInfo, file, handler.Size, handler.Header.Get("Content-Type")); err != nil {
+	if err := h.medicalRecordsService.UploadFile(&fileInfo, bytes.NewReader(validatedUpload.Content), validatedUpload.Size, validatedUpload.ContentType); err != nil {
 		log.Printf("Error uploading file: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload file"})
 		return
@@ -354,6 +369,9 @@ func (h *MedicalRecordsHandler) DownloadFile(c *gin.Context) {
 		return
 	}
 	defer fileReader.Close()
+	if tempZip, ok := fileReader.(*os.File); ok {
+		defer os.Remove(tempZip.Name())
+	}
 
 	if file.Name == "" {
 		log.Printf("Warning: File name is empty for ID %s", fileID)
@@ -369,6 +387,14 @@ func (h *MedicalRecordsHandler) DownloadFile(c *gin.Context) {
 	} else {
 		filename = file.Name
 		contentType = getContentTypeFromExtension(file.Ext)
+	}
+
+	if safeFilename, nameErr := utils.SanitizeStorageName(filename); nameErr == nil {
+		filename = safeFilename
+	} else if file.Type == "folder" {
+		filename = "download.zip"
+	} else {
+		filename = "download"
 	}
 
 	origin := c.Request.Header.Get("Origin")
@@ -475,6 +501,18 @@ func (h *MedicalRecordsHandler) DownloadMultipleFiles(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "At least one file ID is required"})
 		return
 	}
+	if request.FolderName != "" {
+		safeFolderName, err := utils.SanitizeStorageName(request.FolderName)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid folder name"})
+			return
+		}
+		request.FolderName = safeFolderName
+	}
+	if len(request.FileIDs) > utils.ZipDownloadMaxFiles() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Too many files requested; max is %d", utils.ZipDownloadMaxFiles())})
+		return
+	}
 
 	for _, fileID := range request.FileIDs {
 		var (
@@ -514,12 +552,20 @@ func (h *MedicalRecordsHandler) DownloadMultipleFiles(c *gin.Context) {
 		return
 	}
 	defer zipReader.Close()
+	if tempZip, ok := zipReader.(*os.File); ok {
+		defer os.Remove(tempZip.Name())
+	}
 
 	var filename string
 	if request.FolderName != "" {
 		filename = fmt.Sprintf("%s.zip", request.FolderName)
 	} else {
 		filename = fmt.Sprintf("selected_files_%d.zip", len(request.FileIDs))
+	}
+	if safeFilename, err := utils.SanitizeStorageName(filename); err == nil {
+		filename = safeFilename
+	} else {
+		filename = "selected_files.zip"
 	}
 	contentType := "application/zip"
 
@@ -694,9 +740,16 @@ func (h *MedicalRecordsHandler) RenameFileOrFolder(c *gin.Context) {
 		return
 	}
 
+	safeName, err := utils.SanitizeStorageName(request.Name)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid name"})
+		return
+	}
+	request.Name = safeName
+
 	var ownerID string
 	var sharedByID sql.NullString
-	err := h.db.QueryRow(context.Background(), "SELECT user_id, shared_by_id FROM folder_file_info WHERE id = $1", request.ID).Scan(&ownerID, &sharedByID)
+	err = h.db.QueryRow(context.Background(), "SELECT user_id, shared_by_id FROM folder_file_info WHERE id = $1", request.ID).Scan(&ownerID, &sharedByID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid item id"})
 		return
