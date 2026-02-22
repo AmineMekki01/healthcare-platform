@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 
 import { useAuth } from '@/shared/auth';
 import { tokenStorage } from '@/shared/auth/tokenStorage';
@@ -83,7 +84,9 @@ export function ChatProvider(props: { children: React.ReactNode }) {
       const exists = current.some(
         (x) => x.senderId === msg.senderId && String(x.createdAt) === String(msg.createdAt) && String(x.content || '') === String(msg.content || '')
       );
-      if (exists) return prev;
+      if (exists) {
+        return prev;
+      }
       return { ...prev, [msg.chatId]: [...current, msg] };
     });
 
@@ -161,14 +164,32 @@ export function ChatProvider(props: { children: React.ReactNode }) {
 
     const connect = async () => {
       const token = await tokenStorage.getAccessToken();
-      if (cancelled || !token) return;
+      if (cancelled || !token) {
+        return;
+      }
 
-      const url = chatService.getWsUrl({ token });
-      ws = new WebSocket(url);
-      wsRef.current = ws;
+      const url = chatService.getWsUrl();
+
+
+      if (Platform.OS === 'web') {
+        ws = new WebSocket(url, ['bearer', token]);
+      } else {
+        const WSConstructor: any = WebSocket;
+        ws = new WSConstructor(url, undefined, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+      }
+      const socket = ws;
+      if (!socket) {
+        return;
+      }
+
+      wsRef.current = socket;
       setSocketConnected(false);
 
-      ws.onopen = () => {
+      socket.onopen = () => {
         setSocketConnected(true);
         backoff = 1000;
 
@@ -181,13 +202,13 @@ export function ChatProvider(props: { children: React.ReactNode }) {
         }
         pingRef.current = setInterval(() => {
           try {
-            ws?.send(JSON.stringify({ type: 'ping' }));
+            socket.send(JSON.stringify({ type: 'ping' }));
           } catch {
           }
         }, 30000);
       };
 
-      ws.onmessage = (event) => {
+      socket.onmessage = (event) => {
         try {
           const data = JSON.parse(String(event.data || '{}'));
           const msg = normalizeWsPayload(data);
@@ -205,10 +226,11 @@ export function ChatProvider(props: { children: React.ReactNode }) {
             if (mapped) upsertIncomingMessage(mapped);
           }
         } catch {
+          console.error('Failed to parse WebSocket message', event.data);
         }
       };
 
-      ws.onclose = () => {
+      socket.onclose = (event) => {
         setSocketConnected(false);
         if (!cancelled) {
           reconnectTimer = setTimeout(() => {
@@ -218,7 +240,7 @@ export function ChatProvider(props: { children: React.ReactNode }) {
         }
       };
 
-      ws.onerror = () => {
+      socket.onerror = (event) => {
         setSocketConnected(false);
       };
     };

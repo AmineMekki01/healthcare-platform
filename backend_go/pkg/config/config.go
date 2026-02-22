@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -31,7 +33,9 @@ type Config struct {
 	JWTSecretKey     string
 	RefreshSecretKey string
 
-	FrontendBaseURL string
+	FrontendBaseURL    string
+	CORSAllowedOrigins []string
+	WSAllowedOrigins   []string
 
 	AppEnv string
 
@@ -41,6 +45,12 @@ type Config struct {
 func Load() *Config {
 	if err := godotenv.Load(); err != nil {
 		log.Printf("No .env file found, using environment variables")
+	}
+
+	corsAllowedOrigins := getEnvList("CORS_ALLOWED_ORIGINS")
+	wsAllowedOrigins := getEnvList("WS_ALLOWED_ORIGINS")
+	if len(wsAllowedOrigins) == 0 {
+		wsAllowedOrigins = corsAllowedOrigins
 	}
 
 	return &Config{
@@ -67,7 +77,9 @@ func Load() *Config {
 		JWTSecretKey:     getEnv("JWT_SECRET_KEY", ""),
 		RefreshSecretKey: getEnv("REFRESH_SECRET_KEY", ""),
 
-		FrontendBaseURL: getEnv("FRONTEND_BASE_URL", "http://localhost:3000"),
+		FrontendBaseURL:    getEnv("FRONTEND_BASE_URL", "http://localhost:3000"),
+		CORSAllowedOrigins: corsAllowedOrigins,
+		WSAllowedOrigins:   wsAllowedOrigins,
 
 		AppEnv: getEnv("APP_ENV", ""),
 
@@ -75,11 +87,40 @@ func Load() *Config {
 	}
 }
 
+func (c *Config) ValidatePerimeterConfig() error {
+	if strings.EqualFold(c.AppEnv, "production") && len(c.CORSAllowedOrigins) == 0 {
+		return fmt.Errorf("CORS_ALLOWED_ORIGINS is required in production")
+	}
+	if strings.EqualFold(c.AppEnv, "production") && len(c.WSAllowedOrigins) == 0 {
+		return fmt.Errorf("WS_ALLOWED_ORIGINS is required in production")
+	}
+	return nil
+}
+
 func getEnv(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
 	}
 	return fallback
+}
+
+func getEnvList(key string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
+	}
+
+	parts := strings.Split(raw, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		result = append(result, trimmed)
+	}
+
+	return result
 }
 
 func getEnvBool(key string, fallback bool) bool {

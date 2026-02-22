@@ -13,7 +13,9 @@ import (
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
+		wsProtocolHeader := c.GetHeader("Sec-WebSocket-Protocol")
 		var tokenString string
+
 		if authHeader != "" {
 			if strings.HasPrefix(authHeader, "Bearer ") {
 				tokenString = strings.TrimPrefix(authHeader, "Bearer ")
@@ -28,6 +30,10 @@ func AuthMiddleware() gin.HandlerFunc {
 			cookieToken, err := c.Cookie("access_token")
 			if err == nil {
 				tokenString = cookieToken
+			}
+
+			if tokenString == "" {
+				tokenString = tokenFromWSProtocolHeader(wsProtocolHeader)
 			}
 		}
 		if tokenString == "" {
@@ -69,4 +75,41 @@ func AuthMiddleware() gin.HandlerFunc {
 		c.Set("userType", userType)
 		c.Next()
 	}
+}
+
+func tokenFromWSProtocolHeader(header string) string {
+	if strings.TrimSpace(header) == "" {
+		return ""
+	}
+
+	parts := strings.Split(header, ",")
+	trimmed := make([]string, 0, len(parts))
+	for _, part := range parts {
+		candidate := strings.TrimSpace(part)
+		if candidate != "" {
+			trimmed = append(trimmed, candidate)
+		}
+	}
+
+	for i := 0; i < len(trimmed); i++ {
+		value := trimmed[i]
+		if strings.EqualFold(value, "bearer") {
+			if i+1 < len(trimmed) {
+				next := strings.TrimSpace(trimmed[i+1])
+				if next != "" {
+					return next
+				}
+			}
+			continue
+		}
+
+		if strings.HasPrefix(strings.ToLower(value), "bearer ") {
+			token := strings.TrimSpace(value[len("bearer "):])
+			if token != "" {
+				return token
+			}
+		}
+	}
+
+	return ""
 }

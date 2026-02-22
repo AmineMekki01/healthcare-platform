@@ -75,10 +75,10 @@ const toUploadableFile = (file: any) => {
 };
 
 export const chatService = {
-  getWsUrl(params: { token: string }) {
+  getWsUrl() {
     const base = getApiBaseUrl();
     const wsBase = base.startsWith('https://') ? base.replace('https://', 'wss://') : base.replace('http://', 'ws://');
-    return `${wsBase}/ws${qs({ token: params.token })}`;
+    return `${wsBase}/api/v1/chats/ws`;
   },
 
   async getChats(): Promise<ChatItem[]> {
