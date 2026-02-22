@@ -32,6 +32,10 @@ func SetupChatbotRoutes(router *gin.RouterGroup, cfg *config.Config) {
 		req.URL.Scheme = target.Scheme
 		req.URL.Host = target.Host
 		req.Host = target.Host
+
+		query := req.URL.Query()
+		query.Del("user_id")
+		req.URL.RawQuery = query.Encode()
 	}
 
 	router.Any("/chatbot/*proxyPath", func(c *gin.Context) {
@@ -46,6 +50,9 @@ func SetupChatbotRoutes(router *gin.RouterGroup, cfg *config.Config) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden: Doctors only"})
 			return
 		}
+
+		c.Request.Header.Set("X-Authenticated-User-Id", userID)
+		c.Request.Header.Set("X-Authenticated-User-Type", userType)
 
 		if q := strings.TrimSpace(c.Query("user_id")); q != "" && q != userID {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})

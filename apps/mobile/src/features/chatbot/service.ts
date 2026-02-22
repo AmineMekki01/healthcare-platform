@@ -66,33 +66,32 @@ const toUploadableFile = (file: any) => {
 };
 
 export const chatbotService = {
-  async getUserChats(userId: string): Promise<ChatSummary[]> {
-    return (await apiFetchAuth(`/api/v1/chatbot/users/${encodeURIComponent(userId)}/chats`)) as any;
+  async getUserChats(): Promise<ChatSummary[]> {
+    return (await apiFetchAuth('/api/v1/chatbot/chats')) as any;
   },
 
-  async createChat(userId: string, title: string): Promise<any> {
-    return apiFetchAuth(`/api/v1/chatbot/chats${qs({ user_id: userId })}`, {
+  async createChat(title: string): Promise<any> {
+    return apiFetchAuth('/api/v1/chatbot/chats', {
       method: 'POST',
       body: JSON.stringify({ title }),
     });
   },
 
-  async deleteChat(chatId: string, userId: string): Promise<any> {
-    return apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}${qs({ user_id: userId })}`, {
+  async deleteChat(chatId: string): Promise<any> {
+    return apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}`, {
       method: 'DELETE',
     });
   },
 
-  async getChatMessages(chatId: string, userId: string): Promise<ChatMessage[]> {
-    const chat = (await apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}${qs({ user_id: userId })}`)) as any;
+  async getChatMessages(chatId: string): Promise<ChatMessage[]> {
+    const chat = (await apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}`)) as any;
     const msgs = (chat?.messages || []) as ChatMessage[];
     return msgs.map((m) => ({ ...m, role: m.role || 'assistant' }));
   },
 
-  async sendMessage(params: { content: string; chatId: string; userId: string; patientId?: string | null }): Promise<ChatMessage> {
+  async sendMessage(params: { content: string; chatId: string; patientId?: string | null }): Promise<ChatMessage> {
     const body = {
       chat_id: params.chatId,
-      user_id: params.userId,
       content: params.content,
       role: 'user',
       patient_mentions: [],
@@ -105,24 +104,22 @@ export const chatbotService = {
     })) as any;
   },
 
-  async deleteMessage(messageId: string, userId: string): Promise<any> {
-    return apiFetchAuth(`/api/v1/chatbot/message/${encodeURIComponent(messageId)}${qs({ user_id: userId })}`, {
+  async deleteMessage(messageId: string): Promise<any> {
+    return apiFetchAuth(`/api/v1/chatbot/message/${encodeURIComponent(messageId)}`, {
       method: 'DELETE',
     });
   },
 
-  async searchPatients(params: { userId: string; query: string; limit?: number }): Promise<PatientSearchResult[]> {
+  async searchPatients(params: { query: string; limit?: number }): Promise<PatientSearchResult[]> {
     const data = (await apiFetchAuth(
-      `/api/v1/chatbot/patients/search/${encodeURIComponent(params.userId)}${qs({ search: params.query, limit: params.limit ?? 5 })}`
+      `/api/v1/chatbot/patients/search${qs({ search: params.query, limit: params.limit ?? 5 })}`
     )) as any;
 
     return (data?.patients || []) as PatientSearchResult[];
   },
 
-  async getChatDocuments(chatId: string, userId: string): Promise<ChatDocument[]> {
-    const data = (await apiFetchAuth(
-      `/api/v1/chatbot/chats/${encodeURIComponent(chatId)}/documents${qs({ user_id: userId })}`
-    )) as any;
+  async getChatDocuments(chatId: string): Promise<ChatDocument[]> {
+    const data = (await apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}/documents`)) as any;
 
     const docs = (data?.documents || []) as any[];
     return docs.map((doc) => ({
@@ -135,7 +132,7 @@ export const chatbotService = {
     }));
   },
 
-  async uploadDocuments(chatId: string, userId: string, files: any[]): Promise<any[]> {
+  async uploadDocuments(chatId: string, files: any[]): Promise<any[]> {
     const results: any[] = [];
 
     for (const file of files) {
@@ -145,7 +142,7 @@ export const chatbotService = {
 
       formData.append('file', uploadable as any);
 
-      const res = await apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}/documents${qs({ user_id: userId })}`, {
+      const res = await apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}/documents`, {
         method: 'POST',
         body: formData as any,
       });
@@ -156,11 +153,10 @@ export const chatbotService = {
     return results;
   },
 
-  async deleteDocument(chatId: string, documentId: string, userId: string): Promise<any> {
-    return apiFetchAuth(
-      `/api/v1/chatbot/chats/${encodeURIComponent(chatId)}/documents/${encodeURIComponent(documentId)}${qs({ user_id: userId })}`,
-      { method: 'DELETE' }
-    );
+  async deleteDocument(chatId: string, documentId: string): Promise<any> {
+    return apiFetchAuth(`/api/v1/chatbot/chats/${encodeURIComponent(chatId)}/documents/${encodeURIComponent(documentId)}`, {
+      method: 'DELETE',
+    });
   },
 
   formatFileSize(bytes?: number): string {
