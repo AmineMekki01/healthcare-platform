@@ -60,14 +60,14 @@ export default function ChatbotScreen() {
 
     try {
       setLoadingChats(true);
-      const data = await chatbotService.getUserChats(userId);
+      const data = await chatbotService.getUserChats();
       setChats(Array.isArray(data) ? data : []);
     } catch {
       Alert.alert(t('chatbot.errorGeneric'));
     } finally {
       setLoadingChats(false);
     }
-  }, [canUseChatbot, t, userId]);
+  }, [canUseChatbot, t]);
 
   const fetchMessages = useCallback(
     async (chatId: string) => {
@@ -75,7 +75,7 @@ export default function ChatbotScreen() {
 
       try {
         setLoadingMessages(true);
-        const data = await chatbotService.getChatMessages(chatId, userId);
+        const data = await chatbotService.getChatMessages(chatId);
         setMessages(data);
       } catch {
         Alert.alert(t('chatbot.errorGeneric'));
@@ -83,20 +83,20 @@ export default function ChatbotScreen() {
         setLoadingMessages(false);
       }
     },
-    [canUseChatbot, t, userId]
+    [canUseChatbot, t]
   );
 
   const fetchDocuments = useCallback(
     async (chatId: string) => {
       if (!canUseChatbot) return;
       try {
-        const docs = await chatbotService.getChatDocuments(chatId, userId);
+        const docs = await chatbotService.getChatDocuments(chatId);
         setDocuments(docs);
       } catch {
         setDocuments([]);
       }
     },
-    [canUseChatbot, userId]
+    [canUseChatbot]
   );
 
   useEffect(() => {
@@ -166,7 +166,7 @@ export default function ChatbotScreen() {
 
       try {
         if (!cancelled) setMentionLoading(true);
-        const data = await chatbotService.searchPatients({ userId, query: normalizedQuery, limit: 5 });
+        const data = await chatbotService.searchPatients({ query: normalizedQuery, limit: 5 });
         if (!cancelled) setMentionResults(Array.isArray(data) ? data : []);
       } catch {
         if (!cancelled) setMentionResults([]);
@@ -179,7 +179,7 @@ export default function ChatbotScreen() {
     return () => {
       cancelled = true;
     };
-  }, [canUseChatbot, mentionQuery, mentionVisible, userId]);
+  }, [canUseChatbot, mentionQuery, mentionVisible]);
 
   const onSelectPatient = useCallback(
     (patient: PatientSearchResult) => {
@@ -264,7 +264,7 @@ export default function ChatbotScreen() {
     if (!title) return;
 
     try {
-      const newChat = await chatbotService.createChat(userId, title);
+      const newChat = await chatbotService.createChat(title);
       setChats((prev) => [
         ...prev,
         {
@@ -285,7 +285,7 @@ export default function ChatbotScreen() {
     } catch {
       Alert.alert(t('chatbot.errorGeneric'));
     }
-  }, [canUseChatbot, newChatTitle, openChat, t, userId]);
+  }, [canUseChatbot, newChatTitle, openChat, t]);
 
   const confirmDestructive = useCallback(
     (title: string, message: string | undefined, onConfirm: () => void) => {
@@ -310,7 +310,7 @@ export default function ChatbotScreen() {
       confirmDestructive(t('chatbot.confirmDeleteChatTitle'), chat.title, () => {
         (async () => {
           try {
-            await chatbotService.deleteChat(chat.id, userId);
+            await chatbotService.deleteChat(chat.id);
             setChats((prev) => prev.filter((c) => c.id !== chat.id));
             if (selectedChatId === chat.id) {
               setSelectedChatId(null);
@@ -321,7 +321,7 @@ export default function ChatbotScreen() {
         })();
       });
     },
-    [confirmDestructive, selectedChatId, t, userId]
+    [confirmDestructive, selectedChatId, t]
   );
 
   const confirmDeleteMessage = useCallback(
@@ -330,7 +330,7 @@ export default function ChatbotScreen() {
       confirmDestructive(t('chatbot.confirmDeleteMessageTitle'), undefined, () => {
         (async () => {
           try {
-            await chatbotService.deleteMessage(msg.id as string, userId);
+            await chatbotService.deleteMessage(msg.id as string);
             setMessages((prev) => prev.filter((m) => m.id !== msg.id));
           } catch (e) {
             Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric')));
@@ -338,7 +338,7 @@ export default function ChatbotScreen() {
         })();
       });
     },
-    [confirmDestructive, t, userId]
+    [confirmDestructive, t]
   );
 
   const confirmDeleteDocument = useCallback(
@@ -347,7 +347,7 @@ export default function ChatbotScreen() {
       confirmDestructive(t('chatbot.confirmDeleteDocumentTitle'), doc.filename, () => {
         (async () => {
           try {
-            await chatbotService.deleteDocument(selectedChatId, doc.id, userId);
+            await chatbotService.deleteDocument(selectedChatId, doc.id);
             await fetchDocuments(selectedChatId);
           } catch (e) {
             Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric')));
@@ -355,7 +355,7 @@ export default function ChatbotScreen() {
         })();
       });
     },
-    [confirmDestructive, fetchDocuments, selectedChatId, t, userId]
+    [confirmDestructive, fetchDocuments, selectedChatId, t]
   );
 
   const onPickDocuments = useCallback(async () => {
@@ -372,12 +372,12 @@ export default function ChatbotScreen() {
     if (assets.length === 0) return;
 
     try {
-      await chatbotService.uploadDocuments(selectedChatId, userId, assets);
+      await chatbotService.uploadDocuments(selectedChatId, assets);
       await fetchDocuments(selectedChatId);
     } catch {
       Alert.alert(t('chatbot.errorGeneric'));
     }
-  }, [fetchDocuments, selectedChatId, t, userId]);
+  }, [fetchDocuments, selectedChatId, t]);
 
   const onSend = useCallback(async () => {
     if (!selectedChatId) {
@@ -405,7 +405,6 @@ export default function ChatbotScreen() {
       const aiMessage = await chatbotService.sendMessage({
         content,
         chatId: selectedChatId,
-        userId,
         patientId: selectedPatientId,
       });
 
@@ -421,7 +420,7 @@ export default function ChatbotScreen() {
     } finally {
       setSending(false);
     }
-  }, [canUseChatbot, fetchChats, input, selectedChatId, selectedPatientId, t, userId]);
+  }, [canUseChatbot, fetchChats, input, selectedChatId, selectedPatientId, t]);
 
   return (
     <View className="flex-1 bg-hc-surface px-5 pt-12">

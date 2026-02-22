@@ -104,7 +104,7 @@ class DocumentUploadResponse(BaseModel):
 
 class MessageInput(BaseModel):
     chat_id: UUID
-    user_id: UUID
+    user_id: Optional[UUID] = None
     patient_id: Optional[UUID] = None
     role: str
     content: str

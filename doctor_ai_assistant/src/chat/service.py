@@ -19,6 +19,19 @@ class ChatService:
         db: AsyncSession,
     ):
         self.db = db
+
+    async def assert_chat_ownership(self, chat_id: str, user_id: str) -> None:
+        """Ensure the chat belongs to the requesting user."""
+        try:
+            chat_uuid = uuid.UUID(chat_id)
+            user_uuid = uuid.UUID(user_id)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid chat or user ID")
+
+        stmt = select(Chat.id).where(Chat.id == chat_uuid, Chat.user_id == user_uuid)
+        result = await self.db.execute(stmt)
+        if result.scalar_one_or_none() is None:
+            raise HTTPException(status_code=404, detail="Chat not found")
     
     async def create_chat(self, user_id: str, request: CreateChatRequest) -> ChatResponse:
         """Create a new chat"""
@@ -102,7 +115,6 @@ class ChatService:
             chat = result.scalar_one_or_none()
             
             if not chat:
-                logger.exception("[GET_CHAT] exception chat_id=%s user_id=%s error=Chat not found", chat_id, user_id)
                 raise HTTPException(status_code=404, detail="Chat not found")
             
             messages = []
@@ -154,6 +166,9 @@ class ChatService:
                 messages=messages,
                 documents=documents,
             )
+
+        except HTTPException:
+            raise
             
         except Exception as e:
             logger.exception("[GET_CHAT] exception chat_id=%s user_id=%s error=%s", chat_id, user_id, str(e))
@@ -176,6 +191,9 @@ class ChatService:
             await self.db.commit()
             
             return True
+
+        except HTTPException:
+            raise
             
         except Exception as e:
             await self.db.rollback()
@@ -206,6 +224,9 @@ class ChatService:
             await self.db.commit()
             
             return True
+
+        except HTTPException:
+            raise
             
         except Exception as e:
             await self.db.rollback()
