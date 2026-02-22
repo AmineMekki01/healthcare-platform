@@ -14,6 +14,11 @@ const (
 	MaxConnectionsPerUser = 3
 	RateLimitWindow       = 10 * time.Second
 	MaxConnAttemptsPerIP  = 5
+	WSMaxMessageBytes     = 64 * 1024
+	WSWriteWait           = 10 * time.Second
+	WSPongWait            = 60 * time.Second
+	WSPingInterval        = 45 * time.Second
+	WSSendBufferSize      = 256
 )
 
 type WSClient struct {
@@ -24,7 +29,7 @@ type WSClient struct {
 
 type WSClientManager struct {
 	mu      sync.RWMutex
-	clients map[string][]*WSClient // userID -> list of connections
+	clients map[string][]*WSClient
 
 	rateMu         sync.Mutex
 	ipAttempts     map[string][]time.Time
@@ -33,27 +38,40 @@ type WSClientManager struct {
 }
 
 func NewWSClientManager(allowedOrigins []string) *WSClientManager {
+	trimmedOrigins := make([]string, 0, len(allowedOrigins))
+	for _, origin := range allowedOrigins {
+		if cleaned := strings.TrimSpace(origin); cleaned != "" {
+			trimmedOrigins = append(trimmedOrigins, cleaned)
+		}
+	}
+
 	m := &WSClientManager{
 		clients:        make(map[string][]*WSClient),
 		ipAttempts:     make(map[string][]time.Time),
-		allowedOrigins: allowedOrigins,
+		allowedOrigins: trimmedOrigins,
 	}
 	m.upgrader = websocket.Upgrader{
 		ReadBufferSize:  1024,
 		WriteBufferSize: 1024,
+		Subprotocols:    []string{"bearer"},
 		CheckOrigin:     m.checkOrigin,
 	}
 	return m
 }
 
 func (m *WSClientManager) checkOrigin(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+
 	if len(m.allowedOrigins) == 0 {
-		return true
+		log.Printf("WS origin rejected: allowlist is empty")
+		return false
 	}
-	origin := r.Header.Get("Origin")
+
 	if origin == "" {
-		return true
+		log.Printf("WS origin rejected: missing Origin header")
+		return false
 	}
+
 	for _, allowed := range m.allowedOrigins {
 		if strings.EqualFold(origin, allowed) {
 			return true
@@ -136,11 +154,9 @@ func (m *WSClientManager) Send(userID string, message []byte) {
 		return
 	}
 
-	delivered := 0
 	for _, client := range snapshot {
 		select {
 		case client.Send <- message:
-			delivered++
 		default:
 			log.Printf("WS send buffer full, dropping client")
 			m.Remove(client)

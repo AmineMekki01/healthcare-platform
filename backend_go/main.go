@@ -38,6 +38,9 @@ func redactQuery(rawURL string) string {
 
 func main() {
 	cfg := config.Load()
+	if err := cfg.ValidatePerimeterConfig(); err != nil {
+		log.Fatal("Invalid perimeter configuration: ", err)
+	}
 	if err := auth.ValidateSigningSecrets(); err != nil {
 		log.Fatal("Invalid JWT signing configuration: ", err)
 	}

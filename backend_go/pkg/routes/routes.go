@@ -1,14 +1,8 @@
 package routes
 
 import (
-	"encoding/json"
-	"fmt"
-	"log"
-	"net/http"
-	"strings"
 	"time"
 
-	"healthcare_backend/pkg/auth"
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/middleware"
 	"healthcare_backend/pkg/routes/appointment"
@@ -29,17 +23,11 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v4/pgxpool"
 )
 
 func SetupRoutes(router *gin.Engine, db *pgxpool.Pool, cfg *config.Config) {
-	var wsOrigins []string
-	if strings.EqualFold(cfg.AppEnv, "production") {
-		wsOrigins = []string{"http://localhost:3000", "http://10.188.27.252:3000", "http://192.168.1.239:3000", "http://localhost:8081", "http://127.0.0.1:8081", "http://localhost:19006", "http://127.0.0.1:19006"}
-	}
-	wsManager := utils.NewWSClientManager(wsOrigins)
+	wsManager := utils.NewWSClientManager(cfg.WSAllowedOrigins)
 
 	corsConfig := cors.Config{
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -48,11 +36,7 @@ func SetupRoutes(router *gin.Engine, db *pgxpool.Pool, cfg *config.Config) {
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 	}
-	if strings.EqualFold(cfg.AppEnv, "production") {
-		corsConfig.AllowOrigins = wsOrigins
-	} else {
-		corsConfig.AllowOriginFunc = func(origin string) bool { return true }
-	}
+	corsConfig.AllowOrigins = cfg.CORSAllowedOrigins
 	router.Use(cors.New(corsConfig))
 
 	api := router.Group("/api/v1")
@@ -64,42 +48,6 @@ func SetupRoutes(router *gin.Engine, db *pgxpool.Pool, cfg *config.Config) {
 	search.SetupPublicSearchRoutes(api, db, cfg)
 
 	community.SetupCommunityRoutes(api, db, cfg)
-
-	router.GET("/ws", func(c *gin.Context) {
-		userID, err := authenticateWSRequest(c)
-		if err != nil {
-			log.Printf("WS auth failed: %v", err)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
-			return
-		}
-
-		if !wsManager.AllowConnection(c.ClientIP()) {
-			c.JSON(http.StatusTooManyRequests, gin.H{"error": "Too many connection attempts"})
-			return
-		}
-
-		conn, err := wsManager.Upgrade(c.Writer, c.Request, nil)
-		if err != nil {
-			log.Printf("WS upgrade failed: %v", err)
-			return
-		}
-
-		client := &utils.WSClient{
-			UserID: userID,
-			Conn:   conn,
-			Send:   make(chan []byte, 256),
-		}
-
-		if !wsManager.Add(client) {
-			log.Printf("WS connection limit reached")
-			_ = conn.WriteMessage(websocket.CloseMessage,
-				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "too many connections"))
-			conn.Close()
-			return
-		}
-
-		go handleWebSocketConnection(client, wsManager)
-	})
 
 	protected := api.Group("/")
 	protected.Use(middleware.AuthMiddleware())
@@ -138,112 +86,5 @@ func SetupRoutes(router *gin.Engine, db *pgxpool.Pool, cfg *config.Config) {
 		doctor.SetupDoctorOnlyRoutes(doctorOnly, db, cfg)
 
 		receptionist.SetupReceptionistRoutes(router, db, cfg)
-	}
-}
-
-func authenticateWSRequest(c *gin.Context) (string, error) {
-	var tokenString string
-
-	if authHeader := c.GetHeader("Authorization"); authHeader != "" {
-		if strings.HasPrefix(authHeader, "Bearer ") {
-			tokenString = strings.TrimPrefix(authHeader, "Bearer ")
-		} else {
-			tokenString = authHeader
-		}
-	}
-
-	if tokenString == "" {
-		if cookie, err := c.Cookie("access_token"); err == nil {
-			tokenString = cookie
-		}
-	}
-
-	if tokenString == "" {
-		if t := c.Query("token"); t != "" {
-			tokenString = t
-		}
-	}
-
-	if tokenString == "" {
-		return "", fmt.Errorf("no token provided")
-	}
-
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return auth.JWTSecret, nil
-	})
-	if err != nil || !token.Valid {
-		return "", fmt.Errorf("invalid or expired token")
-	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return "", fmt.Errorf("invalid token claims")
-	}
-
-	userID, ok := claims["userId"].(string)
-	if !ok || userID == "" {
-		return "", fmt.Errorf("userId not found in token")
-	}
-
-	return userID, nil
-}
-
-func handleWebSocketConnection(client *utils.WSClient, manager *utils.WSClientManager) {
-	defer func() {
-		manager.Remove(client)
-		log.Printf("WS client disconnected. Total clients: %d", manager.ClientCount())
-	}()
-
-	go func() {
-		defer client.Conn.Close()
-		for {
-			message, ok := <-client.Send
-			if !ok {
-				_ = client.Conn.WriteMessage(websocket.CloseMessage, []byte{})
-				break
-			}
-			_ = client.Conn.WriteMessage(websocket.TextMessage, message)
-		}
-	}()
-
-	for {
-		_, message, err := client.Conn.ReadMessage()
-		if err != nil {
-			log.Printf("WebSocket read error: %v", err)
-			break
-		}
-
-		var payload map[string]interface{}
-		if err := json.Unmarshal(message, &payload); err != nil {
-			log.Printf("Error parsing WebSocket message: %v", err)
-			continue
-		}
-
-		if messageType, ok := payload["type"].(string); ok {
-			if messageType == "ping" {
-				pong, _ := json.Marshal(map[string]string{"type": "pong"})
-				select {
-				case client.Send <- pong:
-				default:
-				}
-				continue
-			}
-			if messageType == "pong" {
-				continue
-			}
-		}
-
-		recipientID, _ := payload["recipient_id"].(string)
-		if recipientID == "" {
-			recipientID, _ = payload["recipientId"].(string)
-		}
-		if recipientID == "" {
-			continue
-		}
-
-		manager.Send(recipientID, message)
 	}
 }

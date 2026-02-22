@@ -12,6 +12,7 @@ import (
 	"healthcare_backend/pkg/utils"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v4/pgxpool"
 )
 
@@ -95,6 +96,8 @@ func (h *ChatHandler) SendMessage(c *gin.Context) {
 	}
 	if messageBytes, err := json.Marshal(wsMessage); err == nil {
 		h.wsManager.Send(request.RecipientID, messageBytes)
+	} else {
+		log.Printf("Error marshaling WebSocket message: %v", err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Message sent successfully"})
@@ -278,6 +281,11 @@ func (h *ChatHandler) WebSocketHandler(c *gin.Context) {
 		return
 	}
 
+	if !h.wsManager.AllowConnection(c.ClientIP()) {
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "Too many connection attempts"})
+		return
+	}
+
 	conn, err := h.wsManager.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		log.Printf("Failed to upgrade connection: %v", err)
@@ -286,12 +294,14 @@ func (h *ChatHandler) WebSocketHandler(c *gin.Context) {
 
 	client := &utils.WSClient{
 		Conn:   conn,
-		Send:   make(chan []byte, 256),
+		Send:   make(chan []byte, utils.WSSendBufferSize),
 		UserID: userID,
 	}
 
 	if !h.wsManager.Add(client) {
 		log.Printf("WS connection limit reached")
+		_ = conn.WriteMessage(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "too many connections"))
 		conn.Close()
 		return
 	}
@@ -305,10 +315,18 @@ func (h *ChatHandler) handleWebSocketMessages(client *utils.WSClient) {
 		h.wsManager.Remove(client)
 	}()
 
+	client.Conn.SetReadLimit(utils.WSMaxMessageBytes)
+	_ = client.Conn.SetReadDeadline(time.Now().Add(utils.WSPongWait))
+	client.Conn.SetPongHandler(func(string) error {
+		return client.Conn.SetReadDeadline(time.Now().Add(utils.WSPongWait))
+	})
+
 	for {
 		_, message, err := client.Conn.ReadMessage()
 		if err != nil {
-			log.Printf("WebSocket read error: %v", err)
+			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
+				log.Printf("WebSocket read error: %v", err)
+			}
 			break
 		}
 
@@ -341,11 +359,26 @@ func (h *ChatHandler) handleWebSocketMessages(client *utils.WSClient) {
 func (h *ChatHandler) handleWebSocketWrites(client *utils.WSClient) {
 	defer client.Conn.Close()
 
-	for message := range client.Send {
-		if err := client.Conn.WriteMessage(1, message); err != nil {
-			log.Printf("WebSocket write error: %v", err)
-			return
+	ticker := time.NewTicker(utils.WSPingInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case message, ok := <-client.Send:
+			_ = client.Conn.SetWriteDeadline(time.Now().Add(utils.WSWriteWait))
+			if !ok {
+				_ = client.Conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+				return
+			}
+			if err := client.Conn.WriteMessage(websocket.TextMessage, message); err != nil {
+				log.Printf("WebSocket write error: %v", err)
+				return
+			}
+		case <-ticker.C:
+			_ = client.Conn.SetWriteDeadline(time.Now().Add(utils.WSWriteWait))
+			if err := client.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
 		}
 	}
-	_ = client.Conn.WriteMessage(1, []byte{})
 }
