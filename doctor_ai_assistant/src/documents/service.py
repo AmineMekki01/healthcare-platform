@@ -7,6 +7,7 @@ from src.documents.chat_document_handler import ChatDocumentHandler
 from src.documents.qdrant_document_service import QdrantDocumentService
 from src.documents.models import ChatbotChatDocument
 from src.shared.logs import logger
+from src.config import settings
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -46,7 +47,10 @@ class DocumentService:
             
             doc_id = str(uuid.uuid4())
             
-            file_content = await file.read()
+            max_file_size = max(int(settings.max_file_size), 1)
+            file_content = await file.read(max_file_size + 1)
+            if len(file_content) > max_file_size:
+                raise ValueError(f"File exceeds maximum allowed size of {max_file_size} bytes")
             
             doc_metadata = await self.processor.process_document(
                 file_content=file_content,
@@ -84,7 +88,7 @@ class DocumentService:
                 return {
                     "success": True,
                     "document_id": doc_id,
-                    "filename": file.filename,
+                    "filename": doc_metadata['filename'],
                     "file_size": self._format_file_size(len(file_content)),
                     "token_count": doc_metadata['token_count'],
                     "storage_type": storage_decision['storage_type'].value,

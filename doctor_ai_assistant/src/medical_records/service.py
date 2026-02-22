@@ -11,6 +11,7 @@ from langchain_openai import OpenAIEmbeddings
 from fastembed import SparseTextEmbedding
 
 from src.medical_records.models import DocumentType
+from src.documents.document_processor import DocumentProcessor
 from src.qdrant.client import qdrant_manager
 from src.qdrant.collections import collection_manager
 from src.qdrant.models import ChunkMetadata, ChunkPayload
@@ -94,6 +95,7 @@ class S3MedicalRecordsService:
         )
         
         self.encoding = tiktoken.encoding_for_model(ModelsEnum.OPENAI_GPT.value)
+        self.document_processor = DocumentProcessor()
         
         self.chunk_size = 800
         self.chunk_overlap = 100
@@ -308,11 +310,30 @@ class S3MedicalRecordsService:
     ) -> Dict[str, Any]:
         """Ingest a single file from S3 with comprehensive metadata extraction."""
         try:
-            content_bytes = await self.download_s3_file(s3_key, bucket_name)
+            safe_s3_key = self._sanitize_s3_key(s3_key)
+
+            content_bytes = await self.download_s3_file(safe_s3_key, bucket_name)
             if not content_bytes:
-                raise ValueError(f"Failed to download file from S3: {s3_key}")
+                raise ValueError(f"Failed to download file from S3: {safe_s3_key}")
             
-            filename = Path(s3_key).name
+            filename = Path(safe_s3_key).name
+            try:
+                validated_upload = self.document_processor.validate_upload(
+                    file_content=content_bytes,
+                    filename=filename,
+                    declared_mime_type=self._get_content_type(filename),
+                )
+            except ValueError as validation_error:
+                logger.warning(f"Skipping invalid medical record file {safe_s3_key}: {validation_error}")
+                return {
+                    "status": "skipped",
+                    "reason": "invalid_file",
+                    "error": str(validation_error),
+                    "s3_key": safe_s3_key,
+                    "filename": filename,
+                }
+
+            filename = validated_upload["filename"]
             text_content = self.extract_text_from_content(content_bytes, filename)
             
             if not text_content or text_content.strip() == "":
@@ -336,13 +357,13 @@ class S3MedicalRecordsService:
             
             points = []
             for i, chunk_text in enumerate(chunks):
-                chunk_id = f"{hashlib.md5(s3_key.encode()).hexdigest()}_{i}"
+                chunk_id = f"{hashlib.md5(safe_s3_key.encode()).hexdigest()}_{i}"
                 
                 chunk_metadata = ChunkMetadata(
                     doctor_id=doctor_id,
                     patient_id=patient_id,
                     chunk_id=chunk_id,
-                    file_s3_path=s3_key,
+                    file_s3_path=safe_s3_key,
                     medical_record_type=doc_type.value,
                     file_name=filename,
                     file_type=Path(filename).suffix.lower() or "unknown",
@@ -376,7 +397,7 @@ class S3MedicalRecordsService:
                         
             return {
                 "status": "success",
-                "s3_key": s3_key,
+                "s3_key": safe_s3_key,
                 "chunks_created": len(points),
                 "document_type": doc_type.value,
                 "file_size": len(content_bytes),
@@ -390,6 +411,25 @@ class S3MedicalRecordsService:
                 "s3_key": s3_key,
                 "error": str(e)
             }
+
+    def _sanitize_s3_key(self, s3_key: str) -> str:
+        key = (s3_key or "").replace("\\", "/").strip()
+        if not key:
+            raise ValueError("S3 object key is required")
+
+        parts = []
+        for part in key.split("/"):
+            segment = part.strip()
+            if not segment or segment == ".":
+                continue
+            if segment == ".." or "\x00" in segment or "\n" in segment or "\r" in segment:
+                raise ValueError("Invalid S3 object key")
+            parts.append(segment)
+
+        if not parts:
+            raise ValueError("Invalid S3 object key")
+
+        return "/".join(parts)
 
     def _get_content_type(self, filename: str) -> str:
         """Determine content type from filename"""
@@ -435,6 +475,7 @@ class S3MedicalRecordsService:
             successful_ingestions = 0
             failed_ingestions = 0
             skipped_ingestions = 0
+            invalid_files = []
             ingestion_details = []
             total_chunks = 0
             
@@ -452,6 +493,12 @@ class S3MedicalRecordsService:
                     ingestion_details.append(result)
                 elif result["status"] == "skipped":
                     skipped_ingestions += 1
+                    if result.get("reason") == "invalid_file":
+                        invalid_files.append({
+                            "s3_key": result.get("s3_key", s3_keys[i]),
+                            "filename": result.get("filename"),
+                            "error": result.get("error"),
+                        })
                     ingestion_details.append(result)
                 else:
                     failed_ingestions += 1
@@ -461,7 +508,7 @@ class S3MedicalRecordsService:
                 "patient_id": patient_id,
                 "doctor_id": doctor_id,
                 "total_files": len(s3_keys),
-                "invalid_files": [],
+                "invalid_files": invalid_files,
                 "successful_ingestions": successful_ingestions,
                 "failed_ingestions": failed_ingestions,
                 "skipped_ingestions": skipped_ingestions,

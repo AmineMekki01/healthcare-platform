@@ -1,7 +1,7 @@
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 from typing import List
-import os
+import json
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -37,9 +37,38 @@ class Settings(BaseSettings):
     
     max_file_size: int = Field(default=10 * 1024 * 1024, env="MAX_FILE_SIZE")
     allowed_file_types: List[str] = Field(
-        default=[".pdf", ".docx", ".txt"],
+        default=[".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"],
         env="ALLOWED_FILE_TYPES"
     )
+
+    @field_validator("allowed_file_types", mode="before")
+    @classmethod
+    def parse_allowed_file_types(cls, value):
+        raw_values = []
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                try:
+                    parsed = json.loads(stripped)
+                    if isinstance(parsed, list):
+                        raw_values = [str(part).strip() for part in parsed if str(part).strip()]
+                    else:
+                        raw_values = [part.strip() for part in stripped.split(",") if part.strip()]
+                except json.JSONDecodeError:
+                    raw_values = [part.strip() for part in stripped.split(",") if part.strip()]
+            else:
+                raw_values = [part.strip() for part in stripped.split(",") if part.strip()]
+        elif isinstance(value, list):
+            raw_values = [str(part).strip() for part in value if str(part).strip()]
+        else:
+            return value
+
+        normalized = []
+        for part in raw_values:
+            lower_part = part.lower()
+            normalized.append(lower_part if lower_part.startswith(".") else f".{lower_part}")
+
+        return list(dict.fromkeys(normalized))
     
     class Config:
         env_file = ".env"

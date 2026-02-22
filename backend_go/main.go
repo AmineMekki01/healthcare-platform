@@ -41,6 +41,9 @@ func main() {
 	if err := cfg.ValidatePerimeterConfig(); err != nil {
 		log.Fatal("Invalid perimeter configuration: ", err)
 	}
+	if err := cfg.ValidateStorageConfig(); err != nil {
+		log.Fatal("Invalid storage configuration: ", err)
+	}
 	if err := auth.ValidateSigningSecrets(); err != nil {
 		log.Fatal("Invalid JWT signing configuration: ", err)
 	}

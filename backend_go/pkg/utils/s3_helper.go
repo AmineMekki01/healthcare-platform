@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 var (
@@ -26,9 +29,23 @@ var (
 )
 
 func GeneratePresignedURL(presignClient *s3.PresignClient, bucket, key string) (string, error) {
-	request, err := presignClient.PresignGetObject(context.TODO(), &s3.GetObjectInput{
+	safeKey, err := SanitizeS3ObjectKey(key)
+	if err != nil {
+		return "", err
+	}
+
+	input := &s3.GetObjectInput{
 		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
+		Key:    aws.String(safeKey),
+	}
+	if owner := expectedBucketOwner(); owner != "" {
+		input.ExpectedBucketOwner = aws.String(owner)
+	}
+
+	request, err := presignClient.PresignGetObject(context.TODO(), &s3.GetObjectInput{
+		Bucket:              input.Bucket,
+		Key:                 input.Key,
+		ExpectedBucketOwner: input.ExpectedBucketOwner,
 	}, func(opts *s3.PresignOptions) {
 		opts.Expires = time.Minute * 5
 	})
@@ -75,18 +92,36 @@ func UploadToS3(file multipart.File, handler *multipart.FileHeader, filePath str
 		return fmt.Errorf("S3 not configured: %v", err)
 	}
 
+	validated, err := ValidateAndReadUploadedFile(file, handler, ImageUploadPolicy())
+	if err != nil {
+		return err
+	}
+
+	safeKey, err := SanitizeS3ObjectKey(filePath)
+	if err != nil {
+		return err
+	}
+
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	if bucket == "" {
 		return fmt.Errorf("S3_BUCKET_NAME environment variable is not set")
 	}
 
-	_, err = s3Client.PutObject(context.TODO(), &s3.PutObjectInput{
+	putInput := &s3.PutObjectInput{
 		Bucket:        aws.String(bucket),
-		Key:           aws.String(filePath),
-		Body:          file,
-		ContentLength: aws.Int64(handler.Size),
-		ContentType:   aws.String(handler.Header.Get("Content-Type")),
-	})
+		Key:           aws.String(safeKey),
+		Body:          bytes.NewReader(validated.Content),
+		ContentLength: aws.Int64(validated.Size),
+		ContentType:   aws.String(validated.ContentType),
+	}
+	if owner := expectedBucketOwner(); owner != "" {
+		putInput.ExpectedBucketOwner = aws.String(owner)
+	}
+	if err := applyS3PutSecurity(putInput); err != nil {
+		return err
+	}
+
+	_, err = s3Client.PutObject(context.TODO(), putInput)
 
 	if err != nil {
 		log.Printf("Error uploading file to S3: %v\n", err)
@@ -102,15 +137,25 @@ func DeleteFromS3(filePath string) error {
 		return fmt.Errorf("S3 not configured: %v", err)
 	}
 
+	safeKey, err := SanitizeS3ObjectKey(filePath)
+	if err != nil {
+		return err
+	}
+
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	if bucket == "" {
 		return fmt.Errorf("S3_BUCKET_NAME environment variable is not set")
 	}
 
-	_, err = s3Client.DeleteObject(context.TODO(), &s3.DeleteObjectInput{
+	deleteInput := &s3.DeleteObjectInput{
 		Bucket: aws.String(bucket),
-		Key:    aws.String(filepath.ToSlash(filePath)),
-	})
+		Key:    aws.String(safeKey),
+	}
+	if owner := expectedBucketOwner(); owner != "" {
+		deleteInput.ExpectedBucketOwner = aws.String(owner)
+	}
+
+	_, err = s3Client.DeleteObject(context.TODO(), deleteInput)
 
 	if err != nil {
 		log.Printf("Error deleting file from S3: %v\n", err)
@@ -127,6 +172,11 @@ func GeneratePresignedObjectURL(key string) (string, error) {
 		return "", fmt.Errorf("S3 not configured: %v", err)
 	}
 
+	safeKey, err := SanitizeS3ObjectKey(key)
+	if err != nil {
+		return "", err
+	}
+
 	presignClient := s3.NewPresignClient(client)
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	if bucket == "" {
@@ -134,21 +184,29 @@ func GeneratePresignedObjectURL(key string) (string, error) {
 		return "", fmt.Errorf("S3_BUCKET_NAME environment variable is not set")
 	}
 
-	req, err := presignClient.PresignGetObject(context.TODO(), &s3.GetObjectInput{
+	getInput := &s3.GetObjectInput{
 		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	}, func(opts *s3.PresignOptions) {
+		Key:    aws.String(safeKey),
+	}
+	if owner := expectedBucketOwner(); owner != "" {
+		getInput.ExpectedBucketOwner = aws.String(owner)
+	}
+
+	req, err := presignClient.PresignGetObject(context.TODO(), getInput, func(opts *s3.PresignOptions) {
 		opts.Expires = time.Minute * 5
 	})
 	if err != nil {
-		log.Printf("Error generating presigned URL for key %s: %v", key, err)
+		log.Printf("Error generating presigned URL for key %s: %v", safeKey, err)
 		return "", err
 	}
 	return req.URL, nil
 }
 
 func UploadToS3WithReader(filePath string, content io.Reader, contentLength int64, contentType string) error {
-	filePath = filepath.ToSlash(filePath)
+	safeKey, err := SanitizeS3ObjectKey(filePath)
+	if err != nil {
+		return err
+	}
 
 	s3Client, err := createS3Client()
 	if err != nil {
@@ -161,13 +219,21 @@ func UploadToS3WithReader(filePath string, content io.Reader, contentLength int6
 		return fmt.Errorf("S3_BUCKET_NAME environment variable is not set")
 	}
 
-	_, err = s3Client.PutObject(context.TODO(), &s3.PutObjectInput{
+	putInput := &s3.PutObjectInput{
 		Bucket:        aws.String(bucket),
-		Key:           aws.String(filePath),
+		Key:           aws.String(safeKey),
 		Body:          content,
 		ContentLength: aws.Int64(contentLength),
-		ContentType:   aws.String(contentType),
-	})
+		ContentType:   aws.String(strings.TrimSpace(contentType)),
+	}
+	if owner := expectedBucketOwner(); owner != "" {
+		putInput.ExpectedBucketOwner = aws.String(owner)
+	}
+	if err := applyS3PutSecurity(putInput); err != nil {
+		return err
+	}
+
+	_, err = s3Client.PutObject(context.TODO(), putInput)
 
 	if err != nil {
 		log.Printf("Error uploading file to S3: %v\n", err)
@@ -183,15 +249,25 @@ func DownloadFromS3(filePath string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("S3 not configured: %v", err)
 	}
 
+	safeKey, err := SanitizeS3ObjectKey(filePath)
+	if err != nil {
+		return nil, err
+	}
+
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	if bucket == "" {
 		return nil, fmt.Errorf("S3_BUCKET_NAME environment variable is not set")
 	}
 
-	result, err := s3Client.GetObject(context.TODO(), &s3.GetObjectInput{
+	getInput := &s3.GetObjectInput{
 		Bucket: aws.String(bucket),
-		Key:    aws.String(filePath),
-	})
+		Key:    aws.String(safeKey),
+	}
+	if owner := expectedBucketOwner(); owner != "" {
+		getInput.ExpectedBucketOwner = aws.String(owner)
+	}
+
+	result, err := s3Client.GetObject(context.TODO(), getInput)
 	if err != nil {
 		log.Printf("Error downloading file from S3: %v\n", err)
 		return nil, err
@@ -207,12 +283,21 @@ func CopyS3Object(sourceKey, destKey string) error {
 		return fmt.Errorf("S3 not configured: %v", err)
 	}
 
+	safeSourceKey, err := SanitizeS3ObjectKey(sourceKey)
+	if err != nil {
+		return err
+	}
+	safeDestKey, err := SanitizeS3ObjectKey(destKey)
+	if err != nil {
+		return err
+	}
+
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	if bucket == "" {
 		return fmt.Errorf("S3_BUCKET_NAME environment variable is not set")
 	}
 
-	pathSegments := strings.Split(sourceKey, "/")
+	pathSegments := strings.Split(safeSourceKey, "/")
 
 	encodedSegments := make([]string, len(pathSegments))
 	for i, seg := range pathSegments {
@@ -222,14 +307,23 @@ func CopyS3Object(sourceKey, destKey string) error {
 	encodedKey := strings.Join(encodedSegments, "/")
 	copySource := bucket + "/" + encodedKey
 
-	_, err = s3Client.CopyObject(context.TODO(), &s3.CopyObjectInput{
+	copyInput := &s3.CopyObjectInput{
 		Bucket:     aws.String(bucket),
 		CopySource: aws.String(copySource),
-		Key:        aws.String(destKey),
-	})
+		Key:        aws.String(safeDestKey),
+	}
+	if owner := expectedBucketOwner(); owner != "" {
+		copyInput.ExpectedBucketOwner = aws.String(owner)
+		copyInput.ExpectedSourceBucketOwner = aws.String(owner)
+	}
+	if err := applyS3CopySecurity(copyInput); err != nil {
+		return err
+	}
+
+	_, err = s3Client.CopyObject(context.TODO(), copyInput)
 
 	if err != nil {
-		log.Printf("Error copying S3 object from %s to %s: %v\n", sourceKey, destKey, err)
+		log.Printf("Error copying S3 object from %s to %s: %v\n", safeSourceKey, safeDestKey, err)
 		return err
 	}
 
@@ -255,4 +349,97 @@ func GetAWSConfig() (aws.Config, error) {
 	cachedAWSConfig = cfg
 	awsConfigLoaded = true
 	return cfg, nil
+}
+
+func SanitizeS3ObjectKey(key string) (string, error) {
+	replaced := strings.TrimSpace(strings.ReplaceAll(key, "\\", "/"))
+	if replaced == "" {
+		return "", fmt.Errorf("s3 object key is required")
+	}
+
+	segments := strings.Split(replaced, "/")
+	cleanedSegments := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		trimmed := strings.TrimSpace(seg)
+		if trimmed == "" || trimmed == "." {
+			continue
+		}
+		if trimmed == ".." {
+			return "", fmt.Errorf("invalid s3 object key")
+		}
+		if strings.ContainsAny(trimmed, "\x00\r\n") {
+			return "", fmt.Errorf("invalid s3 object key")
+		}
+		cleanedSegments = append(cleanedSegments, trimmed)
+	}
+
+	if len(cleanedSegments) == 0 {
+		return "", fmt.Errorf("invalid s3 object key")
+	}
+
+	cleaned := path.Clean(strings.Join(cleanedSegments, "/"))
+	cleaned = strings.TrimPrefix(cleaned, "/")
+	if cleaned == "" || cleaned == "." || strings.HasPrefix(cleaned, "../") {
+		return "", fmt.Errorf("invalid s3 object key")
+	}
+
+	return filepath.ToSlash(cleaned), nil
+}
+
+func applyS3PutSecurity(input *s3.PutObjectInput) error {
+	mode := normalizeSSEMode(os.Getenv("S3_SSE_MODE"))
+	if mode == "" || mode == "aes256" {
+		input.ServerSideEncryption = types.ServerSideEncryptionAes256
+		return nil
+	}
+
+	if mode == "aws:kms" {
+		kmsKeyID := strings.TrimSpace(os.Getenv("S3_SSE_KMS_KEY_ID"))
+		if kmsKeyID == "" {
+			return fmt.Errorf("S3_SSE_KMS_KEY_ID is required when S3_SSE_MODE=aws:kms")
+		}
+		input.ServerSideEncryption = types.ServerSideEncryptionAwsKms
+		input.SSEKMSKeyId = aws.String(kmsKeyID)
+		input.BucketKeyEnabled = aws.Bool(true)
+		return nil
+	}
+
+	return fmt.Errorf("invalid S3_SSE_MODE: %q", mode)
+}
+
+func applyS3CopySecurity(input *s3.CopyObjectInput) error {
+	mode := normalizeSSEMode(os.Getenv("S3_SSE_MODE"))
+	if mode == "" || mode == "aes256" {
+		input.ServerSideEncryption = types.ServerSideEncryptionAes256
+		return nil
+	}
+
+	if mode == "aws:kms" {
+		kmsKeyID := strings.TrimSpace(os.Getenv("S3_SSE_KMS_KEY_ID"))
+		if kmsKeyID == "" {
+			return fmt.Errorf("S3_SSE_KMS_KEY_ID is required when S3_SSE_MODE=aws:kms")
+		}
+		input.ServerSideEncryption = types.ServerSideEncryptionAwsKms
+		input.SSEKMSKeyId = aws.String(kmsKeyID)
+		input.BucketKeyEnabled = aws.Bool(true)
+		return nil
+	}
+
+	return fmt.Errorf("invalid S3_SSE_MODE: %q", mode)
+}
+
+func normalizeSSEMode(value string) string {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	switch normalized {
+	case "", "aes256":
+		return normalized
+	case "aws:kms", "kms", "aws_kms":
+		return "aws:kms"
+	default:
+		return normalized
+	}
+}
+
+func expectedBucketOwner() string {
+	return strings.TrimSpace(os.Getenv("S3_EXPECTED_BUCKET_OWNER"))
 }

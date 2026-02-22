@@ -51,7 +51,7 @@ export default function RecordsWebScreen() {
   const isRTL = I18nManager.isRTL;
   const isArabic = String(i18n.language || '').toLowerCase().startsWith('ar');
 
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const uploadModalMaxHeight = useMemo(() => Math.min(760, Math.max(520, (windowHeight || 800) - 40)), [windowHeight]);
   const panelMaxHeight = useMemo(() => Math.max(560, (windowHeight || 800) - 240), [windowHeight]);
 
@@ -185,6 +185,18 @@ export default function RecordsWebScreen() {
     section === 'personal' ||
     isSharedByMe ||
     (isSharedWithMe && userType === 'doctor');
+
+  const showDateColumn = (windowWidth || 0) >= 1120;
+  const showSizeColumn = (windowWidth || 0) >= 940;
+  const showSharedColumn = (isSharedWithMe || isSharedByMe) && (windowWidth || 0) >= 980;
+  const showDocumentMetaLine = (windowWidth || 0) >= 1100;
+  const isCompactTable = (windowWidth || 0) < 1280;
+  const typeColumnWidth = isCompactTable ? 96 : 112;
+  const dateColumnWidth = isCompactTable ? 116 : 144;
+  const sizeColumnWidth = isCompactTable ? 88 : 112;
+  const sharedColumnWidth = isCompactTable ? 160 : 224;
+  const canEditDeleteItems = section === 'personal' || (isSharedWithMe && userType === 'doctor');
+  const actionsColumnWidth = canEditDeleteItems ? (isCompactTable ? 116 : 132) : 48;
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
@@ -1032,11 +1044,11 @@ export default function RecordsWebScreen() {
               <View className="flex-row border-b border-slate-200 bg-slate-50 px-4 py-3">
                 <Text className="w-10 font-bold text-slate-500" />
                 <Text className="flex-1 font-bold text-slate-500">{t('records.table.document')}</Text>
-                <Text className="w-28 text-right font-bold text-slate-500">{t('records.table.type')}</Text>
-                <Text className="w-36 text-right font-bold text-slate-500">{t('records.table.date')}</Text>
-                <Text className="w-28 text-right font-bold text-slate-500">{t('records.table.size')}</Text>
-                <Text className="w-56 text-right font-bold text-slate-500">{t('records.table.shared')}</Text>
-                <Text className="w-24 text-right font-bold text-slate-500">{t('records.table.actions')}</Text>
+                <Text className="text-right font-bold text-slate-500" style={{ width: typeColumnWidth }}>{t('records.table.type')}</Text>
+                {showDateColumn ? <Text className="text-right font-bold text-slate-500" style={{ width: dateColumnWidth }}>{t('records.table.date')}</Text> : null}
+                {showSizeColumn ? <Text className="text-right font-bold text-slate-500" style={{ width: sizeColumnWidth }}>{t('records.table.size')}</Text> : null}
+                {showSharedColumn ? <Text className="text-right font-bold text-slate-500" style={{ width: sharedColumnWidth }}>{t('records.table.shared')}</Text> : null}
+                <Text className="text-right font-bold text-slate-500" style={{ width: actionsColumnWidth }}>{t('records.table.actions')}</Text>
               </View>
 
               <ScrollView>
@@ -1092,32 +1104,36 @@ export default function RecordsWebScreen() {
                                         {item.name}
                                       </Text>
                                     </View>
-                                    <View className="mt-1 flex-row items-center gap-2">
-                                      <View className={isClinicalItem ? 'rounded-full bg-blue-50 px-2 py-1' : 'rounded-full bg-slate-100 px-2 py-1'}>
-                                        <Text className={isClinicalItem ? 'text-xs font-extrabold text-blue-700' : 'text-xs font-extrabold text-slate-700'}>{badgeLabel}</Text>
+                                    {showDocumentMetaLine ? (
+                                      <View className="mt-1 flex-row items-center gap-2">
+                                        <View className={isClinicalItem ? 'rounded-full bg-blue-50 px-2 py-1' : 'rounded-full bg-slate-100 px-2 py-1'}>
+                                          <Text className={isClinicalItem ? 'text-xs font-extrabold text-blue-700' : 'text-xs font-extrabold text-slate-700'}>{badgeLabel}</Text>
+                                        </View>
+                                        {subtitle ? <Text className="text-xs font-semibold text-slate-500" numberOfLines={1}>{subtitle}</Text> : null}
                                       </View>
-                                      {subtitle ? <Text className="text-xs font-semibold text-slate-500" numberOfLines={1}>{subtitle}</Text> : null}
-                                    </View>
+                                    ) : null}
                                   </Pressable>
 
-                                  <Text className="w-28 text-right font-semibold text-slate-700">{isFolder ? t('records.itemType.folder') : t('records.itemType.file')}</Text>
-                                  <Text className="w-36 text-right font-semibold text-slate-700" numberOfLines={1}>{dateLabel}</Text>
-                                  <Text className="w-28 text-right font-semibold text-slate-700">{isFolder ? '' : recordsService.formatFileSize(item.size)}</Text>
-                                  <Text className="w-56 text-right font-semibold text-slate-600" numberOfLines={1}>
-                                    {isSharedWithMe ? (item.shared_by_name || '') : isSharedByMe ? (item.shared_with_name || '') : ''}
-                                  </Text>
+                                  <Text className="text-right font-semibold text-slate-700" style={{ width: typeColumnWidth }}>{isFolder ? t('records.itemType.folder') : t('records.itemType.file')}</Text>
+                                  {showDateColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: dateColumnWidth }} numberOfLines={1}>{dateLabel}</Text> : null}
+                                  {showSizeColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: sizeColumnWidth }}>{isFolder ? '' : recordsService.formatFileSize(item.size)}</Text> : null}
+                                  {showSharedColumn ? (
+                                    <Text className="text-right font-semibold text-slate-600" style={{ width: sharedColumnWidth }} numberOfLines={1}>
+                                      {isSharedWithMe ? (item.shared_by_name || '') : isSharedByMe ? (item.shared_with_name || '') : ''}
+                                    </Text>
+                                  ) : null}
 
-                                  <View className="w-24 flex-row justify-end gap-3">
-                                    <Pressable className="h-9 w-9 items-center justify-center rounded-xl bg-slate-100" onPress={() => onOpenItem(item)}>
+                                  <View className={isCompactTable ? 'flex-row justify-end gap-2' : 'flex-row justify-end gap-3'} style={{ width: actionsColumnWidth }}>
+                                    <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => onOpenItem(item)}>
                                       <FontAwesome name="external-link" size={14} color="#0f172a" />
                                     </Pressable>
-                                    {(section === 'personal' || (isSharedWithMe && userType === 'doctor')) ? (
-                                      <Pressable className="h-9 w-9 items-center justify-center rounded-xl bg-slate-100" onPress={() => onRenameSingle(item)}>
+                                    {canEditDeleteItems ? (
+                                      <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => onRenameSingle(item)}>
                                         <FontAwesome name="pencil" size={14} color="#0f172a" />
                                       </Pressable>
                                     ) : null}
-                                    {(section === 'personal' || (isSharedWithMe && userType === 'doctor')) ? (
-                                      <Pressable className="h-9 w-9 items-center justify-center rounded-xl bg-red-50" onPress={() => onDeleteSingle(item)}>
+                                    {canEditDeleteItems ? (
+                                      <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-red-50' : 'h-9 w-9 items-center justify-center rounded-xl bg-red-50'} onPress={() => onDeleteSingle(item)}>
                                         <FontAwesome name="trash" size={14} color="#dc2626" />
                                       </Pressable>
                                     ) : null}
@@ -1209,35 +1225,6 @@ export default function RecordsWebScreen() {
               </Pressable>
               <Pressable className="flex-1 rounded-xl bg-slate-900 px-4 py-3" onPress={onConfirmShare}>
                 <Text className="text-center font-bold text-white">{t('records.share')}</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={clinicalBodyPartOpen} transparent animationType="fade" onRequestClose={() => setClinicalBodyPartOpen(false)}>
-        <View className="flex-1 items-center justify-center bg-black/40 px-6">
-          <View className="w-full max-w-xl rounded-2xl bg-white p-5">
-            <Text className="text-lg font-extrabold text-slate-900">{t('records.bodyPart.title')}</Text>
-            <ScrollView className="mt-4 max-h-96 rounded-2xl border border-slate-200 bg-white">
-              <View className="p-3">
-                {CLINICAL_BODY_PARTS.map((bp) => (
-                  <Pressable
-                    key={bp.value}
-                    className={clinicalBodyPart === bp.value ? 'mb-2 rounded-xl bg-slate-900 px-4 py-3' : 'mb-2 rounded-xl bg-slate-100 px-4 py-3'}
-                    onPress={() => {
-                      setClinicalBodyPart(bp.value);
-                      setClinicalBodyPartOpen(false);
-                    }}
-                  >
-                    <Text className={clinicalBodyPart === bp.value ? 'font-bold text-white' : 'font-bold text-slate-900'}>{t(bp.labelKey)}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </ScrollView>
-            <View className="mt-4 flex-row gap-3">
-              <Pressable className="flex-1 rounded-xl bg-slate-900 px-4 py-3" onPress={() => setClinicalBodyPartOpen(false)}>
-                <Text className="text-center font-bold text-white">{t('chatbot.cancel')}</Text>
               </Pressable>
             </View>
           </View>
@@ -1508,6 +1495,35 @@ export default function RecordsWebScreen() {
                 <Text className="text-center font-bold text-white">{clinicalUploadSending ? t('records.sending') : t('records.uploadAndShare')}</Text>
               </Pressable>
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={clinicalBodyPartOpen} transparent animationType="fade" onRequestClose={() => setClinicalBodyPartOpen(false)}>
+        <View className="flex-1 items-center justify-center bg-black/40 px-6">
+          <View className="w-full max-w-xl rounded-2xl bg-white p-5">
+            <Text className="text-lg font-extrabold text-slate-900">{t('records.bodyPart.title')}</Text>
+            <ScrollView className="mt-4 max-h-96 rounded-2xl border border-slate-200 bg-white">
+              <View className="p-3">
+                {CLINICAL_BODY_PARTS.map((bp) => (
+                  <Pressable
+                    key={bp.value}
+                    className={clinicalBodyPart === bp.value ? 'mb-2 rounded-xl bg-slate-900 px-4 py-3' : 'mb-2 rounded-xl bg-slate-100 px-4 py-3'}
+                    onPress={() => {
+                      setClinicalBodyPart(bp.value);
+                      setClinicalBodyPartOpen(false);
+                    }}
+                  >
+                    <Text className={clinicalBodyPart === bp.value ? 'font-bold text-white' : 'font-bold text-slate-900'}>{t(bp.labelKey)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+            <View className="mt-4 flex-row gap-3">
+              <Pressable className="flex-1 rounded-xl bg-slate-900 px-4 py-3" onPress={() => setClinicalBodyPartOpen(false)}>
+                <Text className="text-center font-bold text-white">{t('chatbot.cancel')}</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
