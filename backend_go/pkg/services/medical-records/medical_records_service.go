@@ -426,9 +426,13 @@ func (s *MedicalRecordsService) GetFolders(userID, parentID string, isSharedWith
 			WHERE 
 				parent_id = $1
 			AND
+				user_id = $2
+			AND
+				shared_by_id IS NOT NULL
+			AND
 				folder_type = 'PERSONAL'
 			`
-			args = []interface{}{parentID}
+			args = []interface{}{parentID, userID}
 		} else {
 			baseQuery = `
 			SELECT 

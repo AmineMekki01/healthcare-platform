@@ -47,49 +47,100 @@ func (h *MedicalRecordsHandler) canAccessItem(itemID, callerID, callerUserType s
 		return false, err
 	}
 
+	allowed, _, err := h.authorizeItemAccess(ownerID, folderType, patientID, callerID, callerUserType)
+	if err != nil {
+		return false, err
+	}
+
+	return allowed, nil
+}
+
+func evaluateBaseItemAccess(ownerID string, folderType, patientID sql.NullString, callerID, callerUserType string) (bool, bool) {
 	if ownerID == callerID {
-		return true, nil
+		return true, false
 	}
 
 	if folderType.Valid && folderType.String == string(models.FolderTypeClinical) {
 		if patientID.Valid && patientID.String == callerID {
-			return true, nil
+			return true, false
 		}
 
 		if patientID.Valid && callerUserType == "doctor" {
-			var hasRelationship bool
-			err := h.db.QueryRow(
-				context.Background(),
-				`SELECT EXISTS(
-					SELECT 1 FROM appointments
-					WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
-				)`,
-				callerID, patientID.String,
-			).Scan(&hasRelationship)
-			if err != nil {
-				return false, err
-			}
-			if !hasRelationship {
-				return false, nil
-			}
-
-			var hasConsent bool
-			err = h.db.QueryRow(
-				context.Background(),
-				`SELECT EXISTS(
-					SELECT 1 FROM medical_record_consents
-					WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL
-				)`,
-				patientID.String, callerID,
-			).Scan(&hasConsent)
-			if err != nil {
-				return false, err
-			}
-			return hasConsent, nil
+			return false, true
 		}
 	}
 
-	return false, nil
+	return false, false
+}
+
+func evaluateDoctorClinicalAccess(hasRelationship, hasConsent bool) (bool, bool) {
+	if !hasRelationship {
+		return false, false
+	}
+
+	if !hasConsent {
+		return false, true
+	}
+
+	return true, false
+}
+
+func (h *MedicalRecordsHandler) hasDoctorPatientRelationship(doctorID, patientID string) (bool, error) {
+	var hasRelationship bool
+	err := h.db.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM appointments
+			WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+		)`,
+		doctorID,
+		patientID,
+	).Scan(&hasRelationship)
+	if err != nil {
+		return false, err
+	}
+
+	return hasRelationship, nil
+}
+
+func (h *MedicalRecordsHandler) hasActiveConsent(patientID, doctorID string) (bool, error) {
+	var hasConsent bool
+	err := h.db.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM medical_record_consents
+			WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL
+		)`,
+		patientID,
+		doctorID,
+	).Scan(&hasConsent)
+	if err != nil {
+		return false, err
+	}
+
+	return hasConsent, nil
+}
+
+func (h *MedicalRecordsHandler) authorizeItemAccess(ownerID string, folderType, patientID sql.NullString, callerID, callerUserType string) (bool, bool, error) {
+	allowed, requiresDoctorChecks := evaluateBaseItemAccess(ownerID, folderType, patientID, callerID, callerUserType)
+	if allowed || !requiresDoctorChecks {
+		return allowed, false, nil
+	}
+
+	hasRelationship, err := h.hasDoctorPatientRelationship(callerID, patientID.String)
+	if err != nil {
+		return false, false, err
+	}
+
+	hasConsent, err := h.hasActiveConsent(patientID.String, callerID)
+	if err != nil {
+		return false, false, err
+	}
+
+	allowed, consentRequired := evaluateDoctorClinicalAccess(hasRelationship, hasConsent)
+	return allowed, consentRequired, nil
 }
 
 func (h *MedicalRecordsHandler) CreateFolder(c *gin.Context) {
@@ -281,59 +332,17 @@ func (h *MedicalRecordsHandler) DownloadFile(c *gin.Context) {
 		return
 	}
 
-	allowed := callerUserType == "patient"
-
-	if !allowed && folderType.Valid && folderType.String == string(models.FolderTypeClinical) {
-		if patientID.Valid && patientID.String == callerID {
-			allowed = true
-		}
-
-		if !allowed && patientID.Valid && callerUserType == "doctor" {
-			var hasRelationship bool
-			err := h.db.QueryRow(
-				context.Background(),
-				`SELECT EXISTS(
-					SELECT 1
-					FROM appointments
-					WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
-				)`,
-				callerID,
-				patientID.String,
-			).Scan(&hasRelationship)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate doctor-patient relationship"})
-				return
-			}
-			if !hasRelationship {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
-				return
-			}
-
-			var hasConsent bool
-			err = h.db.QueryRow(
-				context.Background(),
-				`SELECT EXISTS(
-					SELECT 1
-					FROM medical_record_consents
-					WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL
-				)`,
-				patientID.String,
-				callerID,
-			).Scan(&hasConsent)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate consent"})
-				return
-			}
-			if !hasConsent {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
-				return
-			}
-
-			allowed = true
-		}
+	allowed, consentRequired, err := h.authorizeItemAccess(userID, folderType, patientID, callerID, callerUserType)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate access"})
+		return
 	}
 
 	if !allowed {
+		if consentRequired {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
+			return
+		}
 		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 		return
 	}
@@ -419,62 +428,17 @@ func (h *MedicalRecordsHandler) GetDownloadURL(c *gin.Context) {
 		return
 	}
 
-	allowed := userID == callerID
-
-	// 2) Clinical records: allow the patient, or the doctor/receptionist if they have a relationship.
-	if !allowed && folderType.Valid && folderType.String == string(models.FolderTypeClinical) {
-		// Patient can access their own clinical records.
-		if patientID.Valid && patientID.String == callerID {
-			allowed = true
-		}
-
-		// Doctor with valid doctor-patient relationship AND explicit consent.
-		if !allowed && patientID.Valid && callerUserType == "doctor" {
-			var hasRelationship bool
-			err := h.db.QueryRow(
-				context.Background(),
-				`SELECT EXISTS(
-					SELECT 1
-					FROM appointments
-					WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
-				)`,
-				callerID,
-				patientID.String,
-			).Scan(&hasRelationship)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate doctor-patient relationship"})
-				return
-			}
-			if !hasRelationship {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
-				return
-			}
-
-			var hasConsent bool
-			err = h.db.QueryRow(
-				context.Background(),
-				`SELECT EXISTS(
-					SELECT 1
-					FROM medical_record_consents
-					WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL
-				)`,
-				patientID.String,
-				callerID,
-			).Scan(&hasConsent)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate consent"})
-				return
-			}
-			if !hasConsent {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
-				return
-			}
-
-			allowed = true
-		}
+	allowed, consentRequired, err := h.authorizeItemAccess(userID, folderType, patientID, callerID, callerUserType)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate access"})
+		return
 	}
 
 	if !allowed {
+		if consentRequired {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
+			return
+		}
 		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 		return
 	}
@@ -527,62 +491,17 @@ func (h *MedicalRecordsHandler) DownloadMultipleFiles(c *gin.Context) {
 			return
 		}
 
-		allowed := false
-		if userID == callerID {
-			allowed = true
-		}
-
-		if !allowed && folderType.Valid && folderType.String == string(models.FolderTypeClinical) {
-			if patientID.Valid && patientID.String == callerID {
-				allowed = true
-			}
-
-			if !allowed && patientID.Valid && callerUserType == "doctor" {
-				var hasRelationship bool
-				err := h.db.QueryRow(
-					context.Background(),
-					`SELECT EXISTS(
-						SELECT 1
-						FROM appointments
-						WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
-					)`,
-					callerID,
-					patientID.String,
-				).Scan(&hasRelationship)
-				if err != nil {
-					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate doctor-patient relationship"})
-					return
-				}
-				if !hasRelationship {
-					c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
-					return
-				}
-
-				var hasConsent bool
-				err = h.db.QueryRow(
-					context.Background(),
-					`SELECT EXISTS(
-						SELECT 1
-						FROM medical_record_consents
-						WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL
-					)`,
-					patientID.String,
-					callerID,
-				).Scan(&hasConsent)
-				if err != nil {
-					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate consent"})
-					return
-				}
-				if !hasConsent {
-					c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
-					return
-				}
-
-				allowed = true
-			}
+		allowed, consentRequired, authErr := h.authorizeItemAccess(userID, folderType, patientID, callerID, callerUserType)
+		if authErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate access"})
+			return
 		}
 
 		if !allowed {
+			if consentRequired {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
+				return
+			}
 			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 			return
 		}
@@ -843,9 +762,22 @@ func (h *MedicalRecordsHandler) GetFolders(c *gin.Context) {
 		return
 	}
 	userID := callerUserID.(string)
+	callerUserType := c.GetString("userType")
 
 	parentID := c.Query("parent_id")
 	isSharedWithMe := c.Query("shared_with_me") == "true"
+
+	if parentID != "" {
+		allowed, err := h.canAccessItem(parentID, userID, callerUserType)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Folder not found"})
+			return
+		}
+		if !allowed {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+			return
+		}
+	}
 
 	folders, err := h.medicalRecordsService.GetFolders(userID, parentID, isSharedWithMe)
 	if err != nil {
