@@ -4,30 +4,32 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	coreauth "healthcare_backend/pkg/auth"
 	"log"
 	"net/http"
 	"net/smtp"
+	"net/url"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v4"
 	"github.com/jackc/pgx/v4/pgxpool"
-	"github.com/joho/godotenv"
 )
 
 func SendVerificationEmail(recipientEmail, verificationLink string) error {
-
-	err := godotenv.Load("./.env")
-	if err != nil {
-		log.Println("Error loading .env file")
-		log.Fatal("Error loading .env file")
-	}
-
-	from := os.Getenv("SMTP_EMAIL")
+	from := strings.TrimSpace(os.Getenv("SMTP_EMAIL"))
 	password := os.Getenv("SMTP_EMAIL_PASSWORD")
 	to := []string{recipientEmail}
-	smtpHost := os.Getenv("SMTP_HOST")
-	smtpPort := os.Getenv("SMTP_PORT")
+	smtpHost := strings.TrimSpace(os.Getenv("SMTP_HOST"))
+	smtpPort := strings.TrimSpace(os.Getenv("SMTP_PORT"))
+	if from == "" || password == "" || smtpHost == "" || smtpPort == "" {
+		return fmt.Errorf("SMTP configuration is incomplete")
+	}
+
 	subject := "Verify Your Email At TBIBI."
 	body := "Please verify your email by clicking on the link below:\n" + verificationLink
 
@@ -38,7 +40,7 @@ func SendVerificationEmail(recipientEmail, verificationLink string) error {
 
 	auth := smtp.PlainAuth("", from, password, smtpHost)
 
-	err = smtp.SendMail(smtpHost+":"+smtpPort, auth, from, to, message)
+	err := smtp.SendMail(smtpHost+":"+smtpPort, auth, from, to, message)
 	if err != nil {
 		log.Printf("Error sending email: %v", err)
 		return fmt.Errorf("failed to send verification email: %v", err)
@@ -51,15 +53,21 @@ func GenerateSecureToken() string {
 	_, err := rand.Read(token)
 	if err != nil {
 		log.Println("Error generating token: ", err)
-		panic(err)
+		return ""
 	}
 	encodedToken := base64.URLEncoding.EncodeToString(token)
 	return encodedToken
 }
 
 func GenerateVerificationLink(email string, c *gin.Context, pool *pgxpool.Pool) string {
+	email = strings.TrimSpace(email)
 	token := GenerateSecureToken()
-	verificationLink := "http://localhost:3000/activate_account?token=" + token
+	if token == "" {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not generate verification token"})
+		return ""
+	}
+	baseURL := coreauth.FrontendBaseURL("")
+	verificationLink := fmt.Sprintf("%s/activate_account?token=%s", baseURL, url.QueryEscape(token))
 	err := SaveVerificationToken(email, token, pool)
 	if err != nil {
 		log.Println("Error saving verification token: ", err)
@@ -70,11 +78,35 @@ func GenerateVerificationLink(email string, c *gin.Context, pool *pgxpool.Pool) 
 }
 
 func SaveVerificationToken(email, token string, pool *pgxpool.Pool) error {
-	_, err := pool.Exec(context.Background(), "INSERT INTO verification_tokens (email, token, type) VALUES ($1, $2, $3)", email, token, "Account Validation")
+	email = strings.TrimSpace(email)
+	token = strings.TrimSpace(token)
+
+	ctx := context.Background()
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction")
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	_, err = tx.Exec(ctx,
+		"DELETE FROM verification_tokens WHERE email = $1 AND type = $2",
+		email, coreauth.TokenTypeAccountValidation())
+	if err != nil {
+		return fmt.Errorf("failed to clear previous verification tokens")
+	}
+
+	_, err = tx.Exec(ctx,
+		"INSERT INTO verification_tokens (email, token, type, expires_at) VALUES ($1, $2, $3, $4)",
+		email, token, coreauth.TokenTypeAccountValidation(), time.Now().Add(coreauth.AccountValidationTokenTTL()))
 	if err != nil {
 		log.Println("Error saving verification token: ", err)
 		return fmt.Errorf("failed to save verification token: %v", err)
 	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit verification token")
+	}
+
 	return nil
 }
 
@@ -95,18 +127,24 @@ func IsUserAccountVerified(email string, table_name string, pool *pgxpool.Pool) 
 
 func VerifyToken(token string, pool *pgxpool.Pool) (string, error) {
 	var email string
-	var tokenType string
 
-	query := `SELECT email, type FROM verification_tokens WHERE token = $1 AND type = 'Account Validation'`
-	err := pool.QueryRow(context.Background(), query, token).Scan(&email, &tokenType)
+	query := `
+		WITH consumed AS (
+			DELETE FROM verification_tokens
+			WHERE token = $1
+			  AND type = $2
+			  AND (expires_at IS NULL OR expires_at > NOW())
+			RETURNING email
+		)
+		SELECT email FROM consumed LIMIT 1
+	`
+	err := pool.QueryRow(context.Background(), query, strings.TrimSpace(token), coreauth.TokenTypeAccountValidation()).Scan(&email)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", fmt.Errorf("invalid or expired token")
+		}
 		log.Printf("Error verifying token: %v", err)
 		return "", fmt.Errorf("invalid or expired token")
-	}
-
-	_, err = pool.Exec(context.Background(), "DELETE FROM verification_tokens WHERE token = $1", token)
-	if err != nil {
-		log.Printf("Error deleting token: %v", err)
 	}
 
 	return email, nil

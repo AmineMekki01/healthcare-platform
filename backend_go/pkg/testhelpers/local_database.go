@@ -7,10 +7,14 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v4"
 	"github.com/jackc/pgx/v4/pgxpool"
+	"github.com/joho/godotenv"
 )
 
 type LocalTestDatabase struct {
@@ -43,9 +47,14 @@ func (db *LocalTestDatabase) AcquireTestLock(ctx context.Context) (func(), error
 	return unlock, nil
 }
 
-func testDatabaseConnString() string {
+func testDatabaseConnString() (string, error) {
+	if _, thisFile, _, ok := runtime.Caller(0); ok {
+		projectRoot := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", ".."))
+		_ = godotenv.Load(filepath.Join(projectRoot, ".env"))
+	}
+
 	if databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); databaseURL != "" {
-		return databaseURL
+		return databaseURL, nil
 	}
 
 	host := strings.TrimSpace(os.Getenv("POSTGRES_HOST"))
@@ -53,6 +62,9 @@ func testDatabaseConnString() string {
 	user := strings.TrimSpace(os.Getenv("POSTGRES_USER"))
 	password := os.Getenv("POSTGRES_PASSWORD")
 	dbName := strings.TrimSpace(os.Getenv("POSTGRES_DB"))
+	if host == "" || port == "" || user == "" || dbName == "" {
+		return "", fmt.Errorf("missing DB test config: set DATABASE_URL or POSTGRES_HOST/POSTGRES_PORT/POSTGRES_USER/POSTGRES_DB")
+	}
 
 	u := &url.URL{
 		Scheme: "postgres",
@@ -71,11 +83,14 @@ func testDatabaseConnString() string {
 	}
 	u.RawQuery = q.Encode()
 
-	return u.String()
+	return u.String(), nil
 }
 
 func SetupLocalTestDatabase(ctx context.Context) (*LocalTestDatabase, error) {
-	connStr := testDatabaseConnString()
+	connStr, err := testDatabaseConnString()
+	if err != nil {
+		return nil, err
+	}
 
 	config, err := pgxpool.ParseConfig(connStr)
 	if err != nil {
@@ -526,11 +541,52 @@ func (db *LocalTestDatabase) CreateTestPatient(ctx context.Context, email, passw
 	return err
 }
 
+func (db *LocalTestDatabase) CreateTestReceptionist(ctx context.Context, email, password, firstName, lastName string, emailVerified bool) error {
+	_, _ = db.Pool.Exec(ctx, "DELETE FROM tbibi_test.receptionists WHERE email = $1 OR username = $1", email)
+
+	_, err := db.Pool.Exec(ctx, `
+		INSERT INTO tbibi_test.receptionists (
+			username, first_name, last_name, sex, hashed_password, salt,
+			email, phone_number, city_name, state_name, country_name,
+			bio, profile_photo_url, email_verified
+		)
+		VALUES (
+			$1, $2, $3, $4, $5, $6,
+			$7, $8, $9, $10, $11,
+			$12, $13, $14
+		)
+	`,
+		email,
+		firstName,
+		lastName,
+		"Female",
+		password,
+		"test-salt",
+		email,
+		"+212-600-000-002",
+		"Casablanca",
+		"Casablanca-Settat",
+		"Morocco",
+		"Test receptionist bio",
+		"https://example.com/receptionist.jpg",
+		emailVerified,
+	)
+	return err
+}
+
 func (db *LocalTestDatabase) CreateVerificationToken(ctx context.Context, email, token, tokenType string) error {
 	_, err := db.Pool.Exec(ctx, `
 		INSERT INTO tbibi_test.verification_tokens (email, token, type)
 		VALUES ($1, $2, $3)
 	`, email, token, tokenType)
+	return err
+}
+
+func (db *LocalTestDatabase) CreateVerificationTokenWithExpiry(ctx context.Context, email, token, tokenType string, expiresAt time.Time) error {
+	_, err := db.Pool.Exec(ctx, `
+		INSERT INTO tbibi_test.verification_tokens (email, token, type, expires_at)
+		VALUES ($1, $2, $3, $4)
+	`, email, token, tokenType, expiresAt)
 	return err
 }
 

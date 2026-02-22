@@ -12,16 +12,16 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	os.Setenv("JWT_SECRET", "test-jwt-secret-key-for-testing")
-	os.Setenv("REFRESH_SECRET", "test-refresh-secret-key-for-testing")
+	os.Setenv("JWT_SECRET_KEY", "test-jwt-secret-key-for-testing")
+	os.Setenv("REFRESH_SECRET_KEY", "test-refresh-secret-key-for-testing")
 
-	JWTSecret = []byte(os.Getenv("JWT_SECRET"))
-	RefreshSecret = []byte(os.Getenv("REFRESH_SECRET"))
+	JWTSecret = []byte(os.Getenv("JWT_SECRET_KEY"))
+	RefreshSecret = []byte(os.Getenv("REFRESH_SECRET_KEY"))
 
 	code := m.Run()
 
-	os.Unsetenv("JWT_SECRET")
-	os.Unsetenv("REFRESH_SECRET")
+	os.Unsetenv("JWT_SECRET_KEY")
+	os.Unsetenv("REFRESH_SECRET_KEY")
 
 	os.Exit(code)
 }

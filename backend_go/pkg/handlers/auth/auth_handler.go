@@ -190,6 +190,12 @@ func (h *AuthHandler) ActivateAccount(c *gin.Context) {
 }
 
 func (h *AuthHandler) RequestReset(c *gin.Context) {
+	contentType := strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type")))
+	if contentType == "" || !strings.HasPrefix(contentType, "application/json") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
+		return
+	}
+
 	var request struct {
 		Email string `json:"email" binding:"required,email"`
 	}
@@ -201,11 +207,12 @@ func (h *AuthHandler) RequestReset(c *gin.Context) {
 
 	err := h.authService.RequestPasswordReset(request.Email)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		log.Printf("RequestReset failed for email=%s: %v", strings.TrimSpace(request.Email), err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process password reset request"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Password reset email sent"})
+	c.JSON(http.StatusOK, gin.H{"message": "If an account exists for that email, a password reset email has been sent"})
 }
 
 func (h *AuthHandler) UpdatePassword(c *gin.Context) {
