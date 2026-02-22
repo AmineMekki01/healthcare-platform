@@ -1055,10 +1055,6 @@ func (s *MedicalRecordsService) createZipFromMultipleFiles(files []models.FileFo
 	return zipFilePath, nil
 }
 
-func (s *MedicalRecordsService) addFilesToZip(zipWriter *zip.Writer, basePath, baseInZip string) error {
-	return s.addFilesToZipWithGuard(zipWriter, basePath, baseInZip, newZipBuildGuard())
-}
-
 func (s *MedicalRecordsService) addFilesToZipWithGuard(zipWriter *zip.Writer, basePath, baseInZip string, guard *zipBuildGuard) error {
 	bucket := os.Getenv("S3_BUCKET_NAME")
 	normalizedBasePath := filepath.ToSlash(basePath)
