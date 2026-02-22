@@ -3,7 +3,7 @@ import FontAwesome from '@expo/vector-icons/FontAwesome';
 import * as DocumentPicker from 'expo-document-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { apiFetch } from '@/lib/apiClient';
 import { setAppLanguage } from '@/lib/i18n';
@@ -22,6 +22,11 @@ const LanguagePill = ({ active, label, onPress }: { active: boolean; label: stri
     </Pressable>
   );
 };
+
+const accountTypeCardShadowStyle =
+  Platform.OS === 'web'
+    ? { boxShadow: '0px 8px 14px rgba(0, 0, 0, 0.06)' }
+    : { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } };
 
 const TypeButton = ({
   label,
@@ -363,7 +368,7 @@ export default function SignupScreen() {
         </View>
       </View>
       <View className="px-5 pt-7">
-        <View className="rounded-3xl bg-hc-surface p-5" style={{ shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } }}>
+        <View className="rounded-3xl bg-hc-surface p-5" style={accountTypeCardShadowStyle}>
           <Text className="text-base font-extrabold text-hc-text">{t('auth.accountType', { defaultValue: 'Account type' })}</Text>
 
           <View className="mt-4 flex-row flex-wrap -mx-1">

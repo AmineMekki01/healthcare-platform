@@ -1,6 +1,6 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import React from 'react';
-import { I18nManager, Image, Pressable, Text, View } from 'react-native';
+import { I18nManager, Image, Platform, Pressable, Text, View } from 'react-native';
 
 type ChipTone = 'neutral' | 'success' | 'warning' | 'danger';
 
@@ -50,6 +50,11 @@ const actionClass = (tone: ActionTone, disabled: boolean) => {
   }
   return { wrap: 'rounded-xl bg-indigo-600 px-4 py-3', text: 'font-extrabold text-white' };
 };
+
+const cardShadowStyle =
+  Platform.OS === 'web'
+    ? { boxShadow: '0px 6px 10px rgba(15, 23, 42, 0.06)' }
+    : { shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 2 };
 
 export function ReceptionistCard(props: {
   data: ReceptionistCardData;
@@ -137,7 +142,7 @@ export function ReceptionistCard(props: {
       <Pressable
         className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white"
         onPress={onPress}
-        style={{ shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 2 }}
+        style={cardShadowStyle}
       >
         {content}
       </Pressable>
@@ -147,7 +152,7 @@ export function ReceptionistCard(props: {
   return (
     <View
       className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white"
-      style={{ shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 2 }}
+      style={cardShadowStyle}
     >
       {content}
     </View>
