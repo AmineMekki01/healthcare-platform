@@ -26,25 +26,6 @@ const qs = (params: Record<string, any>) => {
   return s ? `?${s}` : '';
 };
 
-const joinUrl = (base: string, path: string) => {
-  if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  const b = base.endsWith('/') ? base.slice(0, -1) : base;
-  const p = path.startsWith('/') ? path : `/${path}`;
-  return `${b}${p}`;
-};
-
-const fromEnv = (key: string): string | undefined => {
-  try {
-    return (process.env as any)?.[key];
-  } catch {
-    return undefined;
-  }
-};
-
-const getAiBaseUrl = (): string => {
-  return fromEnv('EXPO_PUBLIC_AI_BASE_URL') || fromEnv('AI_BASE_URL') || 'http://localhost:8000';
-};
-
 class SearchService {
   async getInsuranceProviders(): Promise<InsuranceProvider[]> {
     try {
@@ -92,8 +73,7 @@ class SearchService {
         : {}),
     };
 
-    const url = joinUrl(getAiBaseUrl(), '/api/v1/analyze_symptoms_and_recommend_doctor');
-    const data = (await apiFetch(url, {
+    const data = (await apiFetch('/api/v1/search/analyze-symptoms', {
       method: 'POST',
       body: JSON.stringify(payload),
     })) as any;
