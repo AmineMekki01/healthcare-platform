@@ -42,7 +42,10 @@ type Config struct {
 
 	AppEnv string
 
-	PythonAPIBaseURL string
+	OpenAIAPIKey string
+	OpenAIModel  string
+	QdrantHost   string
+	QdrantPort   string
 }
 
 func Load() *Config {
@@ -83,13 +86,16 @@ func Load() *Config {
 		JWTSecretKey:     getEnv("JWT_SECRET_KEY", ""),
 		RefreshSecretKey: getEnv("REFRESH_SECRET_KEY", ""),
 
+		OpenAIAPIKey: getEnv("OPENAI_API_KEY", ""),
+		OpenAIModel:  getEnv("OPENAI_MODEL", "gpt-5-nano"),
+		QdrantHost:   getEnv("QDRANT_HOST", "localhost"),
+		QdrantPort:   getEnv("QDRANT_PORT", "6334"),
+
 		FrontendBaseURL:    getEnv("FRONTEND_BASE_URL", "http://localhost:3000"),
 		CORSAllowedOrigins: corsAllowedOrigins,
 		WSAllowedOrigins:   wsAllowedOrigins,
 
 		AppEnv: getEnv("APP_ENV", ""),
-
-		PythonAPIBaseURL: getEnv("PYTHON_API_BASE_URL", "http://localhost:8000"),
 	}
 }
 

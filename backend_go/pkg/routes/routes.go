@@ -1,15 +1,17 @@
 package routes
 
 import (
+	"log"
 	"time"
 
 	"healthcare_backend/pkg/config"
+	"healthcare_backend/pkg/features/chatbot/agent"
+	chatbotRoutes "healthcare_backend/pkg/features/chatbot/routes"
 	"healthcare_backend/pkg/middleware"
 	"healthcare_backend/pkg/routes/appointment"
 	authRoutes "healthcare_backend/pkg/routes/auth"
 	"healthcare_backend/pkg/routes/calendar"
 	"healthcare_backend/pkg/routes/chat"
-	chatbotRoutes "healthcare_backend/pkg/routes/chatbot"
 	"healthcare_backend/pkg/routes/community"
 	"healthcare_backend/pkg/routes/doctor"
 	"healthcare_backend/pkg/routes/feed"
@@ -55,7 +57,14 @@ func SetupRoutes(router *gin.Engine, db *pgxpool.Pool, cfg *config.Config) {
 	{
 		authRoutes.SetupProtectedAuthRoutes(protected, db, cfg)
 
-		chatbotRoutes.SetupChatbotRoutes(protected, cfg)
+		var agentMgr *agent.AgentManager
+		var err error
+		agentMgr, err = agent.NewAgentManager(cfg, db)
+		if err != nil {
+			log.Printf("Warning: Failed to initialize Chatbot AgentManager: %v", err)
+		}
+
+		chatbotRoutes.SetupChatbotRoutes(protected, db, cfg, agentMgr)
 
 		search.SetupSearchRoutes(protected, db, cfg)
 

@@ -116,3 +116,4 @@ generate_test_data.py
 SECURITY_AND_COMPLIANCE_PLAN.md
 *.log
 *.db
+future_features.md
