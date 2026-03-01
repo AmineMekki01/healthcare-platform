@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"healthcare_backend/pkg/config"
+	chatbotIngestion "healthcare_backend/pkg/features/chatbot/ingestion"
+	chatbotVector "healthcare_backend/pkg/features/chatbot/vector"
 	"healthcare_backend/pkg/models"
 	"healthcare_backend/pkg/utils"
 
@@ -29,15 +31,27 @@ type MedicalRecordsService struct {
 	db              *pgxpool.Pool
 	cfg             *config.Config
 	historyService  *HistoryService
-	ingestionClient *IngestionClient
+	ingestionClient *chatbotIngestion.GoIngester
 }
 
 func NewMedicalRecordsService(db *pgxpool.Pool, cfg *config.Config) *MedicalRecordsService {
+	var vecAdapter *chatbotVector.VectorAdapter
+	if cfg != nil {
+		adapter, err := chatbotVector.NewVectorAdapter(cfg.QdrantHost, cfg.QdrantPort)
+		if err != nil {
+			log.Printf("[medical-records] warning: failed to initialize qdrant adapter: %v", err)
+		} else {
+			vecAdapter = adapter
+		}
+	}
+
+	ingestionClient := chatbotIngestion.NewGoIngester(db, vecAdapter)
+
 	return &MedicalRecordsService{
 		db:              db,
 		cfg:             cfg,
 		historyService:  NewHistoryService(db),
-		ingestionClient: NewIngestionClient(cfg),
+		ingestionClient: ingestionClient,
 	}
 }
 

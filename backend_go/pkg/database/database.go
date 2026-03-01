@@ -422,6 +422,46 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id)`,
 
+		`CREATE TABLE IF NOT EXISTS chatbot_chats (
+			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+			user_id uuid NOT NULL,
+			title VARCHAR(255),
+			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+		)`,
+
+		`CREATE INDEX IF NOT EXISTS idx_chatbot_chats_user_id ON chatbot_chats(user_id)`,
+
+		`CREATE TABLE IF NOT EXISTS chatbot_messages (
+			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+			chat_id uuid NOT NULL REFERENCES chatbot_chats(id) ON DELETE CASCADE,
+			user_id uuid NOT NULL,
+			model VARCHAR(255) NOT NULL,
+			role VARCHAR(20) NOT NULL,
+			content TEXT NOT NULL,
+			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+		)`,
+
+		`CREATE INDEX IF NOT EXISTS idx_chatbot_messages_chat_id ON chatbot_messages(chat_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_chatbot_messages_created_at ON chatbot_messages(created_at)`,
+
+		`CREATE TABLE IF NOT EXISTS chatbot_documents (
+			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+			chat_id uuid NOT NULL REFERENCES chatbot_chats(id) ON DELETE CASCADE,
+			user_id uuid NOT NULL,
+			filename VARCHAR(255) NOT NULL,
+			file_size BIGINT NOT NULL,
+			mime_type VARCHAR(100) NOT NULL,
+			token_count INTEGER NOT NULL,
+			storage_type VARCHAR(20) NOT NULL,
+			ttl_days INTEGER,
+			extracted_text TEXT,
+			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_chatbot_documents_chat_id ON chatbot_documents(chat_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_chatbot_documents_user_id ON chatbot_documents(user_id)`,
+
 		`CREATE TABLE IF NOT EXISTS verification_tokens (
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
 			email VARCHAR(255) NOT NULL,
@@ -491,7 +531,7 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE TABLE IF NOT EXISTS medical_diagnosis_history (
 			diag_history_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-			diagnosis_name VARCHAR(50) NOT NULL,
+			diagnosis_name VARCHAR(255) NOT NULL,
 			diagnosis_details TEXT,
 			diagnosis_doctor_name VARCHAR(50) NOT NULL,
 			diagnosis_doctor_id UUID,
