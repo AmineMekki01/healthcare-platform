@@ -80,9 +80,9 @@ export default function CreatePatientScreen() {
       };
 
       const patient = await receptionistService.createPatient(input);
-      const patientId = String((patient as any)?.patientId || '').trim();
-      if (patientId) {
-        router.replace(`/(tabs)/receptionist-tools/patients/${encodeURIComponent(patientId)}` as any);
+      const patientRef = String((patient as any)?.patientCode || (patient as any)?.patientId || '').trim();
+      if (patientRef) {
+        router.replace(`/(tabs)/receptionist-tools/patients/${encodeURIComponent(patientRef)}` as any);
       } else {
         router.replace('/(tabs)/receptionist-tools/patients' as any);
       }

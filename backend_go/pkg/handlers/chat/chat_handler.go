@@ -159,11 +159,6 @@ func (h *ChatHandler) SearchUsers(c *gin.Context) {
 	}
 
 	inputName := c.Query("name")
-	if inputName == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Name parameter is required"})
-		return
-	}
-
 	users, err := h.chatService.SearchUsers(inputName, userID, userType)
 	if err != nil {
 		log.Printf("Error searching users: %v", err)

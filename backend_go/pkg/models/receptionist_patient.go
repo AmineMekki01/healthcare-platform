@@ -18,6 +18,7 @@ type PatientSearchRequest struct {
 
 type PatientSearchResult struct {
 	PatientID             uuid.UUID  `json:"patientId"`
+	PatientCode           string     `json:"patientCode"`
 	FirstName             string     `json:"firstName"`
 	FirstNameAr           string     `json:"firstNameAr"`
 	LastName              string     `json:"lastName"`
@@ -36,6 +37,7 @@ type PatientSearchResult struct {
 
 type PatientDetailedInfo struct {
 	PatientID         uuid.UUID `json:"patientId"`
+	PatientCode       string    `json:"patientCode"`
 	Username          string    `json:"username"`
 	FirstName         string    `json:"firstName"`
 	FirstNameAr       string    `json:"firstNameAr"`
@@ -133,7 +135,8 @@ type CreatePatientRequest struct {
 }
 
 type CreateAppointmentRequest struct {
-	PatientID        string `json:"patientId" binding:"required"`
+	PatientID        string `json:"patientId"`
+	PatientCode      string `json:"patientCode"`
 	DoctorID         string `json:"doctorId" binding:"required"`
 	AppointmentStart string `json:"appointmentStart" binding:"required"`
 	AppointmentEnd   string `json:"appointmentEnd" binding:"required"`

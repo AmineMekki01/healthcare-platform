@@ -35,6 +35,7 @@ export type ReceptionistHiringProposal = {
 
 export type PatientSearchResult = {
   patientId: string;
+  patientCode?: string;
   firstName: string;
   firstNameAr?: string;
   lastName: string;
@@ -53,6 +54,7 @@ export type PatientSearchResult = {
 
 export type PatientDetailedInfo = {
   patientId: string;
+  patientCode?: string;
   username: string;
   firstName: string;
   lastName: string;
@@ -143,7 +145,8 @@ export type CreatePatientInput = {
 };
 
 export type CreateAppointmentInput = {
-  patientId: string;
+  patientId?: string;
+  patientCode?: string;
   doctorId: string;
   appointmentStart: string;
   appointmentEnd: string;

@@ -1,9 +1,10 @@
 import React from 'react';
-import { Alert, Modal, Platform, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, Share, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { chatService } from '@/features/chat';
 import { useAuth } from '@/shared/auth';
 import {
   addDaysUtc,
@@ -11,15 +12,20 @@ import {
   formatMoroccoTimeShort,
   formatUtcWeekdayShort,
   isSameUtcDay,
+  moroccoWallClockToUtcIso,
   startOfWeekMorocco,
   toMoroccoWallClock,
 } from '@/shared/time/moroccoTime';
 import { appointmentsService, buildIcs, downloadOrShareIcs, getViewAsParam, useAppointmentsMode, type Reservation } from '@/features/appointments';
+import { receptionistService } from '@/features/receptionist/api/service';
 
 const CALENDAR_START_HOUR = 6;
 const CALENDAR_END_HOUR = 20;
 const CALENDAR_SLOT_HEIGHT = 56;
-const CALENDAR_DAY_WIDTH = Platform.OS === 'web' ? 170 : 150;
+const CALENDAR_TIME_COLUMN_WIDTH = 64;
+const CALENDAR_DAY_MIN_WIDTH = Platform.OS === 'web' ? 170 : 150;
+const MIN_APPOINTMENT_MINUTES = 30;
+const LONG_APPOINTMENT_WARNING_MINUTES = 60;
 
 const startOfWeek = (date: Date) => startOfWeekMorocco(date);
 
@@ -43,6 +49,33 @@ const buildTimeSlots = () => {
     slots.push(`${String(hour).padStart(2, '0')}:00`);
   }
   return slots;
+};
+
+const parseClockTimeToMinutes = (value: string): number | null => {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(value || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(mm)) return null;
+  if (h < 0 || h > 23 || mm < 0 || mm > 59) return null;
+  return h * 60 + mm;
+};
+
+const formatMinutesToClock = (total: number): string => {
+  const clamped = Math.max(0, Math.min(total, 23 * 60 + 59));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+};
+
+const buildHalfHourOptions = () => {
+  const start = CALENDAR_START_HOUR * 60;
+  const end = (CALENDAR_END_HOUR + 1) * 60;
+  const options: string[] = [];
+  for (let minutes = start; minutes <= end; minutes += MIN_APPOINTMENT_MINUTES) {
+    options.push(formatMinutesToClock(minutes));
+  }
+  return options;
 };
 
 const assignColumns = (items: Reservation[]) => {
@@ -152,6 +185,25 @@ const showMessage = (title: string, message?: string) => {
   Alert.alert(title, message);
 };
 
+type CalendarCreatePatient = {
+  patientId: string;
+  patientCode?: string;
+  firstName: string;
+  lastName: string;
+  sex?: string;
+  userType?: string;
+};
+
+type CalendarCreateConflict = {
+  appointmentId: string;
+  appointmentStart: string;
+  appointmentEnd: string;
+};
+
+const toIsoFromDateTime = (date: string, time: string) => {
+  return moroccoWallClockToUtcIso(date, time);
+};
+
 export default function AppointmentsScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
@@ -159,6 +211,7 @@ export default function AppointmentsScreen() {
   const { activeMode, setActiveMode, canSwitch } = useAppointmentsMode(user);
 
   const isWeb = Platform.OS === 'web';
+  const [calendarViewportWidth, setCalendarViewportWidth] = React.useState(0);
 
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -182,10 +235,57 @@ export default function AppointmentsScreen() {
     passed: [],
     canceled: [],
   });
+  const defaultCreateTitle = t('appointments.defaults.consultationTitle', { defaultValue: 'Consultation' });
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [createDate, setCreateDate] = React.useState('');
+  const [createStartTime, setCreateStartTime] = React.useState('');
+  const [createEndTime, setCreateEndTime] = React.useState('');
+  const [createType, setCreateType] = React.useState('consultation');
+  const [createTitle, setCreateTitle] = React.useState(() => defaultCreateTitle);
+  const [createNotes, setCreateNotes] = React.useState('');
+  const [createPatientLookup, setCreatePatientLookup] = React.useState('');
+  const [createPatientResults, setCreatePatientResults] = React.useState<CalendarCreatePatient[]>([]);
+  const [selectedCreatePatient, setSelectedCreatePatient] = React.useState<CalendarCreatePatient | null>(null);
+  const [searchingCreatePatients, setSearchingCreatePatients] = React.useState(false);
+  const [creatingAppointment, setCreatingAppointment] = React.useState(false);
+  const [checkingCreateConflicts, setCheckingCreateConflicts] = React.useState(false);
+  const [createConflicts, setCreateConflicts] = React.useState<CalendarCreateConflict[]>([]);
+  const [createError, setCreateError] = React.useState('');
+  const [createTimePickerTarget, setCreateTimePickerTarget] = React.useState<'start' | 'end' | null>(null);
+
+  const createTimeOptions = React.useMemo(() => buildHalfHourOptions(), []);
+  const createStartTimeOptions = React.useMemo(() => createTimeOptions.slice(0, -1), [createTimeOptions]);
+  const createEndTimeOptions = React.useMemo(() => {
+    const startMins = parseClockTimeToMinutes(createStartTime);
+    if (startMins == null) {
+      return createTimeOptions.slice(1);
+    }
+    const minEnd = startMins + MIN_APPOINTMENT_MINUTES;
+    return createTimeOptions.filter((time) => {
+      const mins = parseClockTimeToMinutes(time);
+      return mins != null && mins >= minEnd;
+    });
+  }, [createStartTime, createTimeOptions]);
+
+  const createDurationMinutes = React.useMemo(() => {
+    const startIso = toIsoFromDateTime(createDate, createStartTime);
+    const endIso = toIsoFromDateTime(createDate, createEndTime);
+    if (!startIso || !endIso) return 0;
+    const startMs = new Date(startIso).getTime();
+    const endMs = new Date(endIso).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
+    return Math.round((endMs - startMs) / 60000);
+  }, [createDate, createEndTime, createStartTime]);
 
   const userId = user?.userId || '';
   const userType = user?.userType;
   const assignedDoctorId = userType === 'receptionist' && user?.assignedDoctorId ? String(user.assignedDoctorId) : '';
+
+  React.useEffect(() => {
+    if (!createOpen) return;
+    setCreateError('');
+    setCreateConflicts([]);
+  }, [createDate, createEndTime, createOpen, createStartTime]);
 
   const load = React.useCallback(async () => {
     if (!userId || !userType) return;
@@ -264,8 +364,11 @@ export default function AppointmentsScreen() {
   }, [current, dedupeReservations, filterText, isArabic, t]);
 
   const isPatientView = userType === 'patient' || activeMode === 'patient';
+  const isDoctorView = userType === 'doctor' && activeMode === 'doctor';
   const isReceptionistView = userType === 'receptionist' && activeMode === 'receptionist';
   const mustBeAssigned = isReceptionistView && !assignedDoctorId;
+  const activeDoctorIdForCreate = isReceptionistView ? String(assignedDoctorId || '').trim() : isDoctorView ? String(userId || '').trim() : '';
+  const canCreateFromCalendar = Boolean(activeDoctorIdForCreate);
 
   React.useEffect(() => {
     if (!isCalendarEnabled && view !== 'list') {
@@ -327,6 +430,22 @@ export default function AppointmentsScreen() {
     return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   }, [weekStart]);
 
+  const calendarDayWidth = React.useMemo(() => {
+    const dayCount = Math.max(weekDays.length, 1);
+    const availableDaysWidth = calendarViewportWidth - CALENDAR_TIME_COLUMN_WIDTH;
+    if (availableDaysWidth <= 0) return CALENDAR_DAY_MIN_WIDTH;
+    return Math.max(CALENDAR_DAY_MIN_WIDTH, availableDaysWidth / dayCount);
+  }, [calendarViewportWidth, weekDays.length]);
+
+  const calendarGridWidth = React.useMemo(() => {
+    return CALENDAR_TIME_COLUMN_WIDTH + calendarDayWidth * weekDays.length;
+  }, [calendarDayWidth, weekDays.length]);
+
+  const handleCalendarLayout = React.useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = Math.max(0, Math.round(event.nativeEvent.layout.width));
+    setCalendarViewportWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+  }, []);
+
   const calendarItems = React.useMemo(() => {
     const end = addDays(weekStart, 7);
     return calendarFiltered.filter((r) => {
@@ -350,6 +469,412 @@ export default function AppointmentsScreen() {
       router.push(`/appointments/${id}` as any);
     },
     [router]
+  );
+
+  React.useEffect(() => {
+    if (!createOpen) return;
+    const startMins = parseClockTimeToMinutes(createStartTime);
+    if (startMins == null) return;
+
+    const endMins = parseClockTimeToMinutes(createEndTime);
+    const minEnd = startMins + MIN_APPOINTMENT_MINUTES;
+    if (endMins != null && endMins >= minEnd) return;
+
+    const fallbackEnd = createEndTimeOptions[0] || '';
+    if (fallbackEnd && fallbackEnd !== createEndTime) {
+      setCreateEndTime(fallbackEnd);
+    }
+  }, [createEndTime, createEndTimeOptions, createOpen, createStartTime]);
+
+  const validateCreateDateTime = React.useCallback(() => {
+    const startIso = toIsoFromDateTime(createDate, createStartTime);
+    const endIso = toIsoFromDateTime(createDate, createEndTime);
+
+    if (!startIso || !endIso) {
+      return {
+        ok: false as const,
+        message: t('receptionist.createAppointment.errors.invalidDateTime'),
+      };
+    }
+
+    const startMs = new Date(startIso).getTime();
+    const endMs = new Date(endIso).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+      return {
+        ok: false as const,
+        message: t('receptionist.createAppointment.errors.invalidDateTime'),
+      };
+    }
+
+    if (endMs <= startMs) {
+      return {
+        ok: false as const,
+        message: t('receptionist.createAppointment.errors.endMustBeAfterStart'),
+      };
+    }
+
+    const durationMinutes = Math.round((endMs - startMs) / 60000);
+    if (durationMinutes < MIN_APPOINTMENT_MINUTES) {
+      return {
+        ok: false as const,
+        message: t('receptionist.createAppointment.errors.minDuration', {
+          defaultValue: 'Appointment must be at least 30 minutes.',
+        }),
+      };
+    }
+
+    return {
+      ok: true as const,
+      startIso,
+      endIso,
+      durationMinutes,
+    };
+  }, [createDate, createEndTime, createStartTime, t]);
+
+  const confirmLongDuration = React.useCallback(
+    async (durationMinutes: number) => {
+      if (durationMinutes <= LONG_APPOINTMENT_WARNING_MINUTES) return true;
+
+      const title = t('receptionist.createAppointment.longDuration.title', {
+        defaultValue: 'Long appointment duration',
+      });
+      const message = t('receptionist.createAppointment.longDuration.message', {
+        defaultValue: 'This appointment is {{minutes}} minutes. Please confirm this is intentional.',
+        minutes: durationMinutes,
+      });
+
+      const g: any = globalThis as any;
+      if (Platform.OS === 'web' && typeof g?.confirm === 'function') {
+        return Boolean(g.confirm([title, message].filter(Boolean).join('\n\n')));
+      }
+
+      return new Promise<boolean>((resolve) => {
+        Alert.alert(title, message, [
+          {
+            text: t('appointments.cancelModal.close'),
+            style: 'cancel',
+            onPress: () => resolve(false),
+          },
+          {
+            text: t('receptionist.createAppointment.longDuration.confirm', {
+              defaultValue: 'Proceed',
+            }),
+            onPress: () => resolve(true),
+          },
+        ]);
+      });
+    },
+    [t]
+  );
+
+  const selectCreateStartTime = React.useCallback(
+    (nextTime: string) => {
+      const next = String(nextTime || '').trim();
+      if (!next) return;
+
+      setCreateStartTime(next);
+      setCreateTimePickerTarget(null);
+      setCreateError('');
+      setCreateConflicts([]);
+
+      const startMins = parseClockTimeToMinutes(next);
+      const currentEndMins = parseClockTimeToMinutes(createEndTime);
+      const minEnd = startMins == null ? null : startMins + MIN_APPOINTMENT_MINUTES;
+
+      if (minEnd == null) return;
+      if (currentEndMins != null && currentEndMins >= minEnd) return;
+
+      const fallbackEnd = createTimeOptions.find((candidate) => {
+        const candidateMins = parseClockTimeToMinutes(candidate);
+        return candidateMins != null && candidateMins >= minEnd;
+      });
+      if (fallbackEnd) {
+        setCreateEndTime(fallbackEnd);
+      }
+    },
+    [createEndTime, createTimeOptions]
+  );
+
+  const selectCreateEndTime = React.useCallback((nextTime: string) => {
+    const next = String(nextTime || '').trim();
+    if (!next) return;
+    setCreateEndTime(next);
+    setCreateTimePickerTarget(null);
+    setCreateError('');
+    setCreateConflicts([]);
+  }, []);
+
+  const closeCreateModal = React.useCallback(() => {
+    setCreateOpen(false);
+    setCreateError('');
+    setCreateConflicts([]);
+    setCheckingCreateConflicts(false);
+    setSearchingCreatePatients(false);
+    setCreateTimePickerTarget(null);
+  }, []);
+
+  const pickCreatePatient = React.useCallback((patient: CalendarCreatePatient) => {
+    const patientId = String(patient?.patientId || '').trim();
+    if (!patientId) return;
+    const patientCode = String(patient?.patientCode || '').trim();
+    const firstName = String(patient?.firstName || '').trim();
+    const lastName = String(patient?.lastName || '').trim();
+    const sex = String(patient?.sex || '').trim();
+    const userType = String(patient?.userType || '').trim();
+
+    const normalizedPatient: CalendarCreatePatient = {
+      patientId,
+      firstName,
+      lastName,
+      sex: sex || undefined,
+      userType: userType || undefined,
+      patientCode: patientCode || undefined,
+    };
+
+    setSelectedCreatePatient(normalizedPatient);
+    setCreatePatientResults([normalizedPatient]);
+    setCreateError('');
+  }, []);
+
+  const searchCreatePatients = React.useCallback(async () => {
+    const doctorId = String(activeDoctorIdForCreate || '').trim();
+    if (!doctorId) return;
+
+    const query = String(createPatientLookup || '').trim();
+
+    setSelectedCreatePatient(null);
+    setSearchingCreatePatients(true);
+    setCreateError('');
+
+    try {
+      const users = await chatService.searchUsers({ name: query });
+      const mapped = (Array.isArray(users) ? users : []).map((u: any) => ({
+        patientId: String(u?.userId || '').trim(),
+        firstName: String(u?.firstName || '').trim(),
+        lastName: String(u?.lastName || '').trim(),
+        sex: String(u?.sex || '').trim() || undefined,
+        userType: String(u?.userType || '').trim().toLowerCase() || undefined,
+        patientCode: String(u?.patientCode || '').trim() || undefined,
+      }));
+
+      const filtered = mapped.filter((p) => p.patientId);
+      setCreatePatientResults(filtered);
+      if (filtered.length === 1 && filtered[0].patientId) {
+        pickCreatePatient(filtered[0]);
+      }
+    } catch (e: any) {
+      setCreatePatientResults([]);
+      setCreateError(String(e?.message || t('receptionist.createAppointment.errors.patientLookupFailed', { defaultValue: 'Failed to search patients' })));
+    } finally {
+      setSearchingCreatePatients(false);
+    }
+  }, [activeDoctorIdForCreate, createPatientLookup, pickCreatePatient, t]);
+
+  const findLocalCreateConflicts = React.useCallback(
+    (startIso: string, endIso: string): CalendarCreateConflict[] => {
+      const doctorId = String(activeDoctorIdForCreate || '').trim();
+      const startMs = new Date(startIso).getTime();
+      const endMs = new Date(endIso).getTime();
+      if (!doctorId || !Number.isFinite(startMs) || !Number.isFinite(endMs)) return [];
+
+      return allReservations
+        .filter((r) => {
+          if (Boolean(r?.canceled)) return false;
+          if (String(r?.doctorId || '').trim() !== doctorId) return false;
+
+          const itemStart = new Date(r.appointmentStart).getTime();
+          const itemEnd = new Date(r.appointmentEnd).getTime();
+          if (!Number.isFinite(itemStart) || !Number.isFinite(itemEnd)) return false;
+
+          return itemStart < endMs && itemEnd > startMs;
+        })
+        .map((r) => ({
+          appointmentId: String(r.appointmentId || ''),
+          appointmentStart: String(r.appointmentStart || ''),
+          appointmentEnd: String(r.appointmentEnd || ''),
+        }));
+    },
+    [activeDoctorIdForCreate, allReservations]
+  );
+
+  const checkCreateConflicts = React.useCallback(async () => {
+    const doctorId = String(activeDoctorIdForCreate || '').trim();
+    if (!doctorId) return;
+
+    const validation = validateCreateDateTime();
+    if (!validation.ok) {
+      setCreateError(validation.message);
+      return;
+    }
+
+    const { startIso, endIso } = validation;
+
+    setCheckingCreateConflicts(true);
+    setCreateError('');
+
+    try {
+      if (isReceptionistView) {
+        const res = await receptionistService.checkAppointmentConflict({
+          doctorId,
+          startTime: startIso,
+          endTime: endIso,
+        });
+
+        const conflicts = (Array.isArray(res?.conflicts) ? res.conflicts : []).map((c: any) => ({
+          appointmentId: String(c?.appointmentId || ''),
+          appointmentStart: String(c?.appointmentStart || ''),
+          appointmentEnd: String(c?.appointmentEnd || ''),
+        }));
+        setCreateConflicts(conflicts);
+        if (res?.hasConflict) {
+          setCreateError(t('receptionist.createAppointment.errors.conflict'));
+        }
+        return;
+      }
+
+      const conflicts = findLocalCreateConflicts(startIso, endIso);
+      setCreateConflicts(conflicts);
+      if (conflicts.length > 0) {
+        setCreateError(
+          t('receptionist.createAppointment.errors.conflict', {
+            defaultValue: 'Selected slot conflicts with existing appointments',
+          })
+        );
+      }
+    } catch (e: any) {
+      setCreateConflicts([]);
+      setCreateError(String(e?.message || t('receptionist.createAppointment.errors.checkConflictsFailed')));
+    } finally {
+      setCheckingCreateConflicts(false);
+    }
+  }, [activeDoctorIdForCreate, findLocalCreateConflicts, isReceptionistView, t, validateCreateDateTime]);
+
+  const submitCreateAppointment = React.useCallback(async () => {
+    const doctorId = String(activeDoctorIdForCreate || '').trim();
+    const patientId = String(selectedCreatePatient?.patientId || '').trim();
+
+    if (!doctorId) return;
+    if (!patientId) {
+      setCreateError(t('receptionist.createAppointment.placeholders.patientCode', { defaultValue: 'Select a patient first' }));
+      return;
+    }
+
+    const validation = validateCreateDateTime();
+    if (!validation.ok) {
+      setCreateError(validation.message);
+      return;
+    }
+
+    const { startIso, endIso, durationMinutes } = validation;
+    const proceed = await confirmLongDuration(durationMinutes);
+    if (!proceed) {
+      return;
+    }
+
+    setCreatingAppointment(true);
+    setCreateError('');
+
+    try {
+      if (isReceptionistView) {
+        const conflictRes = await receptionistService.checkAppointmentConflict({
+          doctorId,
+          startTime: startIso,
+          endTime: endIso,
+        });
+
+        const conflicts = (Array.isArray(conflictRes?.conflicts) ? conflictRes.conflicts : []).map((c: any) => ({
+          appointmentId: String(c?.appointmentId || ''),
+          appointmentStart: String(c?.appointmentStart || ''),
+          appointmentEnd: String(c?.appointmentEnd || ''),
+        }));
+        setCreateConflicts(conflicts);
+
+        if (conflictRes?.hasConflict) {
+          setCreateError(t('receptionist.createAppointment.errors.conflict'));
+          return;
+        }
+
+        await receptionistService.createAppointment({
+          patientId,
+          patientCode: String(selectedCreatePatient?.patientCode || '').trim() || undefined,
+          doctorId,
+          appointmentStart: startIso,
+          appointmentEnd: endIso,
+          appointmentType: String(createType || 'consultation').trim() || 'consultation',
+          title: String(createTitle || defaultCreateTitle).trim() || defaultCreateTitle,
+          notes: String(createNotes || '').trim() || undefined,
+        });
+      } else {
+        const conflicts = findLocalCreateConflicts(startIso, endIso);
+        setCreateConflicts(conflicts);
+        if (conflicts.length > 0) {
+          setCreateError(t('receptionist.createAppointment.errors.conflict', { defaultValue: 'Selected slot conflicts with existing appointments' }));
+          return;
+        }
+
+        await appointmentsService.createReservation({
+          appointmentStart: startIso,
+          appointmentEnd: endIso,
+          doctorId,
+          patientId,
+          title: String(createTitle || defaultCreateTitle).trim() || defaultCreateTitle,
+          notes: String(createNotes || '').trim(),
+          isDoctorPatient: false,
+        });
+      }
+
+      setCreateOpen(false);
+      setCreateError('');
+      setCreateConflicts([]);
+      setCreatePatientResults([]);
+      showMessage(
+        t('receptionist.createAppointment.actions.create', { defaultValue: 'Create appointment' }),
+        t('receptionist.createAppointment.success', { defaultValue: 'Appointment created successfully' })
+      );
+      await load();
+    } catch (e: any) {
+      setCreateError(String(e?.message || t('receptionist.createAppointment.errors.createFailed')));
+    } finally {
+      setCreatingAppointment(false);
+    }
+  }, [
+    activeDoctorIdForCreate,
+    createNotes,
+    createTitle,
+    createType,
+    confirmLongDuration,
+    defaultCreateTitle,
+    findLocalCreateConflicts,
+    isReceptionistView,
+    load,
+    selectedCreatePatient?.patientCode,
+    selectedCreatePatient?.patientId,
+    t,
+    validateCreateDateTime,
+  ]);
+
+  const openCreateFromCalendar = React.useCallback(
+    (day: Date, startHour: number) => {
+      if (!canCreateFromCalendar) return;
+
+      const yyyy = String(day.getUTCFullYear());
+      const mm = String(day.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(day.getUTCDate()).padStart(2, '0');
+
+      const safeStartHour = Math.max(CALENDAR_START_HOUR, Math.min(startHour, CALENDAR_END_HOUR));
+      const safeEndHour = Math.min(safeStartHour + 1, 23);
+
+      setCreateDate(`${yyyy}-${mm}-${dd}`);
+      setCreateStartTime(`${String(safeStartHour).padStart(2, '0')}:00`);
+      setCreateEndTime(`${String(safeEndHour).padStart(2, '0')}:00`);
+      setCreateType('consultation');
+      setCreateTitle(defaultCreateTitle);
+      setCreateError('');
+      setCreateConflicts([]);
+      setCreateTimePickerTarget(null);
+      setCreateOpen(true);
+    },
+    [canCreateFromCalendar, defaultCreateTitle]
   );
 
   const openWriteReport = React.useCallback(
@@ -445,6 +970,16 @@ export default function AppointmentsScreen() {
     }
     return t('appointments.modes.patient');
   }, [activeMode, t, userType]);
+
+  const canSubmitCreateAppointment = React.useMemo(() => {
+    if (!canCreateFromCalendar) return false;
+    if (!String(selectedCreatePatient?.patientId || '').trim()) return false;
+    if (!String(createDate || '').trim()) return false;
+    if (!String(createStartTime || '').trim()) return false;
+    if (!String(createEndTime || '').trim()) return false;
+    if (createDurationMinutes < MIN_APPOINTMENT_MINUTES) return false;
+    return !creatingAppointment;
+  }, [canCreateFromCalendar, createDate, createDurationMinutes, createEndTime, createStartTime, creatingAppointment, selectedCreatePatient?.patientId]);
 
   const contentStyle = Platform.OS === 'web' ? ({ width: '100%', maxWidth: '85%', alignSelf: 'center' } as const) : undefined;
   const cardStyle =
@@ -613,6 +1148,14 @@ export default function AppointmentsScreen() {
                     </Pressable>
                   </View>
 
+                  {canCreateFromCalendar ? (
+                    <Text className="mb-3 text-xs font-semibold text-hc-muted">
+                      {t('appointments.calendar.tapEmptySlotToCreate', {
+                        defaultValue: 'Click an empty slot to prefill a new appointment.',
+                      })}
+                    </Text>
+                  ) : null}
+
                   <View className="flex-row items-center justify-between">
                     <Pressable
                       className="h-10 w-10 items-center justify-center rounded-2xl bg-white"
@@ -640,11 +1183,11 @@ export default function AppointmentsScreen() {
                     </View>
                   </View>
 
-                  <View className="mt-3 overflow-hidden rounded-3xl border border-hc-border bg-white">
+                  <View className="mt-3 overflow-hidden rounded-3xl border border-hc-border bg-white" onLayout={handleCalendarLayout}>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View>
+                      <View style={{ width: calendarGridWidth }}>
                         <View className="flex-row" style={{ height: 70 }}>
-                          <View style={{ width: 64 }} />
+                          <View style={{ width: CALENDAR_TIME_COLUMN_WIDTH }} />
                           {weekDays.map((d, idx) => {
                             const isToday = isSameDay(d, toMoroccoWallClock(new Date()));
                             const dayLabel = formatUtcWeekdayShort(d, i18n.language);
@@ -652,7 +1195,7 @@ export default function AppointmentsScreen() {
                               <View
                                 key={`${weekStart.toISOString()}-${idx}`}
                                 className={isToday ? 'items-center justify-center bg-hc-surface' : 'items-center justify-center'}
-                                style={{ width: CALENDAR_DAY_WIDTH, borderLeftWidth: 1, borderLeftColor: '#E5E7EB' }}
+                                style={{ width: calendarDayWidth, borderLeftWidth: 1, borderLeftColor: '#E5E7EB' }}
                               >
                                 <Text className="text-sm font-bold text-hc-muted">{dayLabel}</Text>
                                 <Text className="text-lg font-extrabold text-hc-text">{d.getUTCDate()}</Text>
@@ -662,7 +1205,7 @@ export default function AppointmentsScreen() {
                         </View>
 
                         <View className="flex-row" style={{ height: (CALENDAR_END_HOUR - CALENDAR_START_HOUR + 1) * CALENDAR_SLOT_HEIGHT }}>
-                          <View style={{ width: 64, borderRightWidth: 1, borderRightColor: '#E5E7EB', backgroundColor: '#F3F4F6' }}>
+                          <View style={{ width: CALENDAR_TIME_COLUMN_WIDTH, borderRightWidth: 1, borderRightColor: '#E5E7EB', backgroundColor: '#F3F4F6' }}>
                             {buildTimeSlots().map((time) => (
                               <View
                                 key={time}
@@ -677,12 +1220,14 @@ export default function AppointmentsScreen() {
                             return (
                               <View
                                 key={`${weekStart.toISOString()}-${dayIndex}-col`}
-                                style={{ width: CALENDAR_DAY_WIDTH, borderLeftWidth: 1, borderLeftColor: '#E5E7EB' }}
+                                style={{ width: calendarDayWidth, borderLeftWidth: 1, borderLeftColor: '#E5E7EB' }}
                               >
                                 <View style={{ flex: 1, position: 'relative' }}>
-                                  {buildTimeSlots().map((time) => (
-                                    <View
+                                  {buildTimeSlots().map((time, slotIndex) => (
+                                    <Pressable
                                       key={`${dayIndex}-${time}`}
+                                      onPress={() => openCreateFromCalendar(day, CALENDAR_START_HOUR + slotIndex)}
+                                      disabled={!canCreateFromCalendar}
                                       style={{ height: CALENDAR_SLOT_HEIGHT, borderBottomWidth: 1, borderBottomColor: '#E5E7EB' }}
                                     />
                                   ))}
@@ -695,7 +1240,7 @@ export default function AppointmentsScreen() {
                                     const durationMins = Math.max(15, Math.round((endInstant.getTime() - startInstant.getTime()) / 60000));
                                     const top = Math.max(0, (startMins / 60) * CALENDAR_SLOT_HEIGHT);
                                     const height = Math.max((durationMins / 60) * CALENDAR_SLOT_HEIGHT, 50);
-                                    const w = CALENDAR_DAY_WIDTH / maxCols;
+                                    const w = calendarDayWidth / maxCols;
                                     const left = col * w + 2;
                                     const width = Math.max(w - 6, 52);
 
@@ -862,6 +1407,252 @@ export default function AppointmentsScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <Modal visible={createOpen} transparent animationType="fade" onRequestClose={closeCreateModal}>
+        <View className="flex-1 items-center justify-center bg-black/40 px-6">
+          <View className="w-full rounded-3xl bg-white p-5" style={[cardStyle, { maxHeight: isWeb ? 760 : 680 }] as any}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text className="text-lg font-extrabold text-hc-text">{t('receptionist.createAppointment.title')}</Text>
+
+              {createError ? (
+                <View className="mt-3 rounded-2xl border border-hc-border bg-hc-errorBg px-4 py-3">
+                  <Text className="font-semibold text-hc-error">{createError}</Text>
+                </View>
+              ) : null}
+
+              <View className="mt-4 rounded-2xl border border-hc-border bg-hc-surface p-4">
+                <Text className="text-sm font-extrabold text-hc-text">{t('receptionist.createAppointment.sections.patient')}</Text>
+
+                <Text className="mt-3 text-xs font-bold text-hc-muted">
+                  {t('receptionist.createAppointment.fields.patientSearch', { defaultValue: 'User search (name or code)' })}
+                </Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-white px-4 py-3 text-hc-text"
+                  value={createPatientLookup}
+                  onChangeText={setCreatePatientLookup}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder={t('receptionist.createAppointment.placeholders.patientSearch', { defaultValue: 'Type name/code or leave empty for all users' })}
+                />
+
+                <Pressable
+                  className="mt-3 rounded-2xl bg-hc-primary px-4 py-3"
+                  onPress={searchCreatePatients}
+                  disabled={searchingCreatePatients}
+                >
+                  {searchingCreatePatients ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text className="text-center font-extrabold text-white">
+                      {t('receptionist.createAppointment.actions.searchPatients', { defaultValue: 'Search users' })}
+                    </Text>
+                  )}
+                </Pressable>
+
+                {createPatientResults.length > 0 ? (
+                  <View className="mt-3 rounded-xl border border-hc-border bg-white">
+                    {createPatientResults.map((p) => {
+                      const patientKey = String(p.patientId || '');
+                      const isSelected = patientKey === String(selectedCreatePatient?.patientId || '').trim();
+                      const fullName = `${String(p.firstName || '').trim()} ${String(p.lastName || '').trim()}`.trim();
+                      const sexLabel = String(p.sex || '').trim() || '—';
+                      const userTypeLabel = String(p.userType || '').trim() || '—';
+                      const patientCodeLabel = String(p.patientCode || '').trim();
+
+                      return (
+                        <Pressable
+                          key={patientKey}
+                          className={isSelected ? 'border-b border-hc-border bg-hc-infoBg px-3 py-3' : 'border-b border-hc-border px-3 py-3'}
+                          onPress={() => pickCreatePatient(p)}
+                        >
+                          <Text className="text-sm font-extrabold text-hc-text" numberOfLines={1}>
+                            {fullName || t('receptionist.patients.patientFallback')}
+                          </Text>
+                          <Text className="mt-1 text-xs font-semibold text-hc-muted" numberOfLines={1}>
+                            {`${sexLabel} • ${userTypeLabel}`}
+                          </Text>
+                          <Text className="mt-1 text-[11px] font-bold text-hc-muted" numberOfLines={1}>
+                            {patientCodeLabel || '—'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+
+                {selectedCreatePatient ? (
+                  <View className="mt-3 rounded-xl border border-hc-border bg-white px-3 py-3">
+                    <Text className="text-xs font-bold text-hc-primary">{t('receptionist.createAppointment.selectedPatient', { defaultValue: 'Selected user' })}</Text>
+                    <Text className="mt-1 text-sm font-extrabold text-hc-text" numberOfLines={1}>
+                      {`${String(selectedCreatePatient.firstName || '').trim()} ${String(selectedCreatePatient.lastName || '').trim()}`.trim()}
+                    </Text>
+                    <Text className="mt-1 text-xs font-semibold text-hc-muted" numberOfLines={1}>
+                      {`${String(selectedCreatePatient.sex || '').trim() || '—'} • ${String(selectedCreatePatient.userType || '').trim() || '—'}`}
+                    </Text>
+                    <Text className="mt-1 text-[11px] font-bold text-hc-muted" numberOfLines={1}>
+                      {String(selectedCreatePatient.patientCode || '').trim() || '—'}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <View className="mt-4 rounded-2xl border border-hc-border bg-hc-surface p-4">
+                <Text className="text-sm font-extrabold text-hc-text">{t('receptionist.createAppointment.sections.time')}</Text>
+
+                <Text className="mt-3 text-xs font-bold text-hc-muted">{t('receptionist.createAppointment.fields.date')}</Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-white px-4 py-3 text-hc-text"
+                  value={createDate}
+                  onChangeText={setCreateDate}
+                  autoCapitalize="none"
+                  placeholder={t('receptionist.createAppointment.placeholders.date')}
+                />
+
+                <View className="mt-3 flex-row gap-3">
+                  <View className="flex-1">
+                    <Text className="text-xs font-bold text-hc-muted">{t('receptionist.createAppointment.fields.startTime')}</Text>
+                    <Pressable
+                      className="mt-2 flex-row items-center justify-between rounded-xl border border-hc-border bg-white px-4 py-3"
+                      onPress={() => setCreateTimePickerTarget((prev) => (prev === 'start' ? null : 'start'))}
+                    >
+                      <Text className="text-sm font-semibold text-hc-text">
+                        {createStartTime || t('receptionist.createAppointment.placeholders.startTime')}
+                      </Text>
+                      <FontAwesome name={createTimePickerTarget === 'start' ? 'chevron-up' : 'chevron-down'} size={14} color="#6B7280" />
+                    </Pressable>
+                    {createTimePickerTarget === 'start' ? (
+                      <View className="mt-2 max-h-40 rounded-xl border border-hc-border bg-white">
+                        <ScrollView nestedScrollEnabled>
+                          {createStartTimeOptions.map((time) => {
+                            const selected = time === createStartTime;
+                            return (
+                              <Pressable
+                                key={`create-start-${time}`}
+                                className={selected ? 'border-b border-hc-border bg-hc-infoBg px-4 py-3' : 'border-b border-hc-border px-4 py-3'}
+                                onPress={() => selectCreateStartTime(time)}
+                              >
+                                <Text className={selected ? 'text-sm font-extrabold text-hc-primary' : 'text-sm font-semibold text-hc-text'}>{time}</Text>
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View className="flex-1">
+                    <Text className="text-xs font-bold text-hc-muted">{t('receptionist.createAppointment.fields.endTime')}</Text>
+                    <Pressable
+                      className="mt-2 flex-row items-center justify-between rounded-xl border border-hc-border bg-white px-4 py-3"
+                      onPress={() => setCreateTimePickerTarget((prev) => (prev === 'end' ? null : 'end'))}
+                    >
+                      <Text className="text-sm font-semibold text-hc-text">
+                        {createEndTime || t('receptionist.createAppointment.placeholders.endTime')}
+                      </Text>
+                      <FontAwesome name={createTimePickerTarget === 'end' ? 'chevron-up' : 'chevron-down'} size={14} color="#6B7280" />
+                    </Pressable>
+                    {createTimePickerTarget === 'end' ? (
+                      <View className="mt-2 max-h-40 rounded-xl border border-hc-border bg-white">
+                        <ScrollView nestedScrollEnabled>
+                          {createEndTimeOptions.map((time) => {
+                            const selected = time === createEndTime;
+                            return (
+                              <Pressable
+                                key={`create-end-${time}`}
+                                className={selected ? 'border-b border-hc-border bg-hc-infoBg px-4 py-3' : 'border-b border-hc-border px-4 py-3'}
+                                onPress={() => selectCreateEndTime(time)}
+                              >
+                                <Text className={selected ? 'text-sm font-extrabold text-hc-primary' : 'text-sm font-semibold text-hc-text'}>{time}</Text>
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+
+                <Text className="mt-2 text-[11px] font-semibold text-hc-muted">
+                  {t('receptionist.createAppointment.minDurationHint', { defaultValue: 'Minimum duration is 30 minutes.' })}
+                </Text>
+
+                {createDurationMinutes > LONG_APPOINTMENT_WARNING_MINUTES ? (
+                  <View className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+                    <Text className="text-xs font-bold text-amber-900">
+                      {t('receptionist.createAppointment.longDuration.inline', {
+                        defaultValue: 'This appointment is {{minutes}} minutes. Please make sure this is intentional.',
+                        minutes: createDurationMinutes,
+                      })}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <Text className="mt-3 text-xs font-bold text-hc-muted">{t('receptionist.createAppointment.fields.type')}</Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-white px-4 py-3 text-hc-text"
+                  value={createType}
+                  onChangeText={setCreateType}
+                  autoCapitalize="none"
+                />
+
+                <Text className="mt-3 text-xs font-bold text-hc-muted">{t('receptionist.createAppointment.fields.title')}</Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-white px-4 py-3 text-hc-text"
+                  value={createTitle}
+                  onChangeText={setCreateTitle}
+                />
+
+                <Text className="mt-3 text-xs font-bold text-hc-muted">{t('receptionist.createAppointment.fields.notes')}</Text>
+                <TextInput
+                  className="mt-2 min-h-20 rounded-xl border border-hc-border bg-white px-4 py-3 text-hc-text"
+                  value={createNotes}
+                  onChangeText={setCreateNotes}
+                  multiline
+                />
+
+                <Pressable className="mt-4 rounded-xl border border-hc-border bg-white px-4 py-3" onPress={checkCreateConflicts} disabled={checkingCreateConflicts}>
+                  {checkingCreateConflicts ? (
+                    <ActivityIndicator />
+                  ) : (
+                    <Text className="text-center font-extrabold text-hc-text">{t('receptionist.createAppointment.actions.checkConflicts')}</Text>
+                  )}
+                </Pressable>
+
+                {createConflicts.length > 0 ? (
+                  <View className="mt-4 rounded-2xl border border-hc-border bg-hc-errorBg px-4 py-3">
+                    <Text className="text-sm font-extrabold text-hc-error">{t('receptionist.createAppointment.conflictsTitle')}</Text>
+                    {createConflicts.slice(0, 3).map((c, idx) => (
+                      <Text key={`${c.appointmentId}-${idx}`} className="mt-1 text-xs font-semibold text-hc-error">
+                        {String(c.appointmentStart)} - {String(c.appointmentEnd)}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+
+              <View className="mt-4 flex-row gap-3">
+                <Pressable
+                  className="flex-1 rounded-2xl border border-hc-border bg-white px-3 py-3"
+                  onPress={closeCreateModal}
+                  disabled={creatingAppointment}
+                >
+                  <Text className="text-center font-extrabold text-hc-text">{t('appointments.cancelModal.close')}</Text>
+                </Pressable>
+                <Pressable
+                  className={canSubmitCreateAppointment ? 'flex-1 rounded-2xl bg-hc-primary px-3 py-3' : 'flex-1 rounded-2xl bg-hc-muted px-3 py-3'}
+                  onPress={submitCreateAppointment}
+                  disabled={!canSubmitCreateAppointment}
+                >
+                  {creatingAppointment ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text className="text-center font-extrabold text-white">{t('receptionist.createAppointment.actions.create')}</Text>
+                  )}
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={cancelOpen} transparent animationType="fade" onRequestClose={() => setCancelOpen(false)}>
         <View className="flex-1 items-center justify-center bg-black/40 px-6">

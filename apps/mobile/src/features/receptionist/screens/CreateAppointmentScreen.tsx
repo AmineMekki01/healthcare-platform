@@ -1,11 +1,11 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, I18nManager, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { receptionistService } from '../api/service';
-import type { AppointmentConflict, CreateAppointmentInput } from '../types';
+import type { AppointmentConflict, CreateAppointmentInput, PatientSearchResult } from '../types';
 import { useAuth } from '@/shared/auth';
 
 const toIsoFromDateTime = (date: string, time: string) => {
@@ -19,7 +19,7 @@ const toIsoFromDateTime = (date: string, time: string) => {
 
 export default function CreateAppointmentScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ patientId?: string }>();
+  const params = useLocalSearchParams<{ patientId?: string; patientCode?: string; date?: string; startTime?: string; endTime?: string }>();
   const { user } = useAuth();
   const { t } = useTranslation();
   const isRTL = I18nManager.isRTL;
@@ -31,8 +31,17 @@ export default function CreateAppointmentScreen() {
   const assignedDoctorId = user?.assignedDoctorId ? String(user.assignedDoctorId) : '';
 
   const prefillPatientId = useMemo(() => String(params.patientId || '').trim(), [params.patientId]);
+  const prefillPatientCode = useMemo(() => String(params.patientCode || '').trim(), [params.patientCode]);
+  const prefillDate = useMemo(() => String(params.date || '').trim(), [params.date]);
+  const prefillStartTime = useMemo(() => String(params.startTime || '').trim(), [params.startTime]);
+  const prefillEndTime = useMemo(() => String(params.endTime || '').trim(), [params.endTime]);
 
   const [patientId, setPatientId] = useState(prefillPatientId);
+  const [patientLookup, setPatientLookup] = useState('');
+  const [patientResults, setPatientResults] = useState<PatientSearchResult[]>([]);
+  const [hasSearchedPatients, setHasSearchedPatients] = useState(false);
+  const [searchingPatients, setSearchingPatients] = useState(false);
+  const [selectedPatient, setSelectedPatient] = useState<PatientSearchResult | null>(null);
   const [date, setDate] = useState('');
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
@@ -44,6 +53,87 @@ export default function CreateAppointmentScreen() {
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!prefillPatientId) return;
+    setPatientId(prefillPatientId);
+    setSelectedPatient(null);
+    setPatientLookup(prefillPatientCode || prefillPatientId);
+  }, [prefillPatientCode, prefillPatientId]);
+
+  useEffect(() => {
+    if (prefillDate) {
+      setDate(prefillDate);
+    }
+    if (prefillStartTime) {
+      setStartTime(prefillStartTime);
+    }
+    if (prefillEndTime) {
+      setEndTime(prefillEndTime);
+    }
+  }, [prefillDate, prefillEndTime, prefillStartTime]);
+
+  const selectedPatientCode = useMemo(() => {
+    return String(selectedPatient?.patientCode || prefillPatientCode || '').trim();
+  }, [prefillPatientCode, selectedPatient?.patientCode]);
+
+  const pickPatient = useCallback((patient: PatientSearchResult) => {
+    const nextPatientID = String(patient?.patientId || '').trim();
+    if (!nextPatientID) return;
+    setPatientId(nextPatientID);
+    setSelectedPatient(patient);
+    const code = String(patient?.patientCode || '').trim();
+    if (code) {
+      setPatientLookup(code);
+    }
+    setError(null);
+  }, []);
+
+  const searchPatients = useCallback(async () => {
+    if (!assignedDoctorId) return;
+    const query = String(patientLookup || '').trim();
+    if (!query) {
+      setPatientResults([]);
+      setHasSearchedPatients(false);
+      return;
+    }
+
+    setSearchingPatients(true);
+    setError(null);
+    setHasSearchedPatients(true);
+
+    try {
+      const res = await receptionistService.searchPatients({
+        doctorId: assignedDoctorId,
+        searchQuery: query,
+        page: 1,
+        pageSize: 8,
+      });
+      const results = Array.isArray(res?.patients) ? res.patients : [];
+      setPatientResults(results);
+
+      if (results.length === 1) {
+        pickPatient(results[0]);
+      }
+    } catch (e: any) {
+      setPatientResults([]);
+      setError(String(e?.message || t('receptionist.createAppointment.errors.patientLookupFailed', { defaultValue: 'Failed to search patients' })));
+    } finally {
+      setSearchingPatients(false);
+    }
+  }, [assignedDoctorId, patientLookup, pickPatient, t]);
+
+  const openPatientPicker = useCallback(() => {
+    const query = String(patientLookup || '').trim();
+    router.push({
+      pathname: '/(tabs)/receptionist-tools/patients',
+      params: {
+        mode: 'select',
+        returnTo: '/(tabs)/receptionist-tools/create-appointment',
+        q: query || undefined,
+      },
+    } as any);
+  }, [patientLookup, router]);
 
   const canSubmit = useMemo(() => {
     if (!patientId.trim()) return false;
@@ -112,6 +202,7 @@ export default function CreateAppointmentScreen() {
 
       const input: CreateAppointmentInput = {
         patientId: patientId.trim(),
+        patientCode: selectedPatientCode || undefined,
         doctorId: assignedDoctorId,
         appointmentStart: startIso,
         appointmentEnd: endIso,
@@ -181,18 +272,86 @@ export default function CreateAppointmentScreen() {
 
           <View className="mt-6 rounded-2xl border border-slate-200 bg-white p-4">
             <Text className="text-sm font-extrabold text-slate-900">{t('receptionist.createAppointment.sections.patient')}</Text>
-            <Text className="mt-3 text-xs font-bold text-slate-500">{t('receptionist.createAppointment.fields.patientId')}</Text>
+
+            <Text className="mt-3 text-xs font-bold text-slate-500">{t('receptionist.createAppointment.fields.patientSearch', { defaultValue: 'Patient search (name, email, code)' })}</Text>
             <TextInput
               className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
-              value={patientId}
-              onChangeText={setPatientId}
+              value={patientLookup}
+              onChangeText={setPatientLookup}
               autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={t('receptionist.createAppointment.placeholders.patientSearch', { defaultValue: 'Type patient name, email, or code' })}
               style={{ textAlign: isRTL ? 'right' : 'left' }}
             />
 
-            <Pressable className="mt-3 rounded-xl bg-white border border-slate-200 px-4 py-3" onPress={() => router.push('/(tabs)/receptionist-tools/patients' as any)}>
-              <Text className="text-center font-extrabold text-slate-900">{t('receptionist.createAppointment.actions.browsePatients')}</Text>
-            </Pressable>
+            <View className="mt-3 flex-row gap-3" style={{ flexDirection: isRTL ? 'row-reverse' : 'row' }}>
+              <Pressable
+                className="flex-1 rounded-xl bg-indigo-600 px-4 py-3"
+                onPress={searchPatients}
+                disabled={searchingPatients}
+              >
+                {searchingPatients ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text className="text-center font-extrabold text-white">{t('receptionist.createAppointment.actions.searchPatients', { defaultValue: 'Search patient' })}</Text>
+                )}
+              </Pressable>
+
+              <Pressable className="flex-1 rounded-xl bg-white border border-slate-200 px-4 py-3" onPress={openPatientPicker}>
+                <Text className="text-center font-extrabold text-slate-900">{t('receptionist.createAppointment.actions.browsePatients')}</Text>
+              </Pressable>
+            </View>
+
+            {patientResults.length > 0 ? (
+              <View className="mt-3 rounded-xl border border-slate-200 bg-slate-50">
+                {patientResults.map((p) => {
+                  const patientKey = String(p.patientId || '');
+                  const isSelected = patientKey === String(patientId || '').trim();
+                  const fullName = `${String(p.firstName || '').trim()} ${String(p.lastName || '').trim()}`.trim();
+                  const patientCodeLabel = String(p.patientCode || '').trim();
+
+                  return (
+                    <Pressable
+                      key={patientKey}
+                      className={isSelected ? 'border-b border-slate-200 bg-indigo-50 px-3 py-3' : 'border-b border-slate-200 px-3 py-3'}
+                      onPress={() => pickPatient(p)}
+                    >
+                      <Text className="text-sm font-extrabold text-slate-900" numberOfLines={1}>
+                        {fullName || t('receptionist.patients.patientFallback')}
+                      </Text>
+                      <Text className="mt-1 text-xs font-semibold text-slate-600" numberOfLines={1}>{String(p.email || '')}</Text>
+                      <Text className="mt-1 text-[11px] font-bold text-slate-500" numberOfLines={1}>
+                        {patientCodeLabel || t('receptionist.createAppointment.placeholders.patientCode', { defaultValue: 'Patient code unavailable' })}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {hasSearchedPatients && !searchingPatients && patientResults.length === 0 ? (
+              <View className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+                <Text className="text-xs font-semibold text-slate-600">{t('receptionist.createAppointment.emptySearch', { defaultValue: 'No patient matched this search' })}</Text>
+              </View>
+            ) : null}
+
+            {selectedPatient ? (
+              <View className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3">
+                <Text className="text-xs font-bold text-emerald-700">{t('receptionist.createAppointment.selectedPatient', { defaultValue: 'Selected patient' })}</Text>
+                <Text className="mt-1 text-sm font-extrabold text-emerald-900" numberOfLines={1}>
+                  {`${String(selectedPatient.firstName || '').trim()} ${String(selectedPatient.lastName || '').trim()}`.trim()}
+                </Text>
+                <Text className="mt-1 text-xs font-semibold text-emerald-800" numberOfLines={1}>{String(selectedPatient.email || '')}</Text>
+                {selectedPatientCode ? <Text className="mt-1 text-[11px] font-bold text-emerald-800" numberOfLines={1}>{selectedPatientCode}</Text> : null}
+              </View>
+            ) : null}
+
+            <Text className="mt-3 text-xs font-bold text-slate-500">{t('receptionist.createAppointment.fields.patientCode', { defaultValue: 'Patient code' })}</Text>
+            <View className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <Text className="text-sm font-semibold text-slate-700" numberOfLines={1} style={{ textAlign: isRTL ? 'right' : 'left' }}>
+                {selectedPatientCode || (patientId ? t('receptionist.createAppointment.placeholders.patientSelected', { defaultValue: 'Patient selected' }) : t('receptionist.createAppointment.placeholders.patientCode', { defaultValue: 'Select a patient first' }))}
+              </Text>
+            </View>
           </View>
 
           <View className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">

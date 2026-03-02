@@ -74,6 +74,54 @@ export const formatDateOnlyUtc = (d: Date): string => {
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 };
 
+export const moroccoWallClockToUtcIso = (dateStr: string, timeStr: string): string => {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  const timeMatch = /^(\d{2}):(\d{2})$/.exec(String(timeStr || '').trim());
+  if (!dateMatch || !timeMatch) return '';
+
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day) || !Number.isFinite(hour) || !Number.isFinite(minute)) {
+    return '';
+  }
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return '';
+  }
+
+  const validDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+  if (
+    Number.isNaN(validDate.getTime()) ||
+    validDate.getUTCFullYear() !== year ||
+    validDate.getUTCMonth() !== month - 1 ||
+    validDate.getUTCDate() !== day
+  ) {
+    return '';
+  }
+
+  const desiredWallClockMs = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  let guessUtcMs = desiredWallClockMs;
+
+  for (let i = 0; i < 6; i++) {
+    const parts = moroccoDateTimeParts(new Date(guessUtcMs));
+    if (!parts) break;
+
+    const actualWallClockMs = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, 0, 0);
+    const deltaMs = desiredWallClockMs - actualWallClockMs;
+    if (deltaMs === 0) {
+      return new Date(guessUtcMs).toISOString();
+    }
+    guessUtcMs += deltaMs;
+  }
+
+  const fallback = new Date(guessUtcMs);
+  if (Number.isNaN(fallback.getTime())) return '';
+  return fallback.toISOString();
+};
+
 export const formatMoroccoDateMedium = (raw: string | Date | null | undefined, locale: string | undefined): string => {
   const d = raw instanceof Date ? raw : raw ? new Date(raw) : null;
   if (!d || Number.isNaN(d.getTime())) return '';

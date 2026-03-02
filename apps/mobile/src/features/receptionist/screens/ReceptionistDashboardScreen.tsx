@@ -167,9 +167,6 @@ export default function ReceptionistDashboardScreen() {
               <Pressable className="rounded-xl bg-white border border-slate-200 px-4 py-3" onPress={() => router.push('/(tabs)/receptionist-tools/create-patient' as any)}>
                 <Text className="font-extrabold text-slate-900">{t('receptionist.createPatient.title')}</Text>
               </Pressable>
-              <Pressable className="rounded-xl bg-white border border-slate-200 px-4 py-3" onPress={() => router.push('/(tabs)/receptionist-tools/create-appointment' as any)}>
-                <Text className="font-extrabold text-slate-900">{t('receptionist.createAppointment.title')}</Text>
-              </Pressable>
               <Pressable className="rounded-xl bg-white border border-slate-200 px-4 py-3" onPress={() => router.push('/(tabs)/appointments' as any)}>
                 <Text className="font-extrabold text-slate-900">{t('appointments.title')}</Text>
               </Pressable>
