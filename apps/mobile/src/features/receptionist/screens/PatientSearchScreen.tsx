@@ -1,7 +1,7 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, I18nManager, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { receptionistService } from '../api/service';
@@ -22,6 +22,7 @@ const formatDate = (value: string | null | undefined, language: string) => {
 
 export default function PatientSearchScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ mode?: string; returnTo?: string; q?: string }>();
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
   const isRTL = I18nManager.isRTL;
@@ -29,12 +30,15 @@ export default function PatientSearchScreen() {
 
   const isReceptionist = user?.userType === 'receptionist';
   const assignedDoctorId = user?.assignedDoctorId ? String(user.assignedDoctorId) : '';
+  const isSelectMode = String(params.mode || '').toLowerCase() === 'select';
+  const returnTo = String(params.returnTo || '/(tabs)/receptionist-tools/create-appointment').trim();
+  const initialQuery = useMemo(() => String(params.q || '').trim(), [params.q]);
 
   const [items, setItems] = useState<PatientSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -79,6 +83,31 @@ export default function PatientSearchScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!initialQuery) return;
+    setSearchQuery(initialQuery);
+    setPage(1);
+  }, [initialQuery]);
+
+  const openPatient = useCallback(
+    (patient: PatientSearchResult) => {
+      const id = String(patient?.patientId || '').trim();
+      if (!id) return;
+      const patientCode = String(patient?.patientCode || '').trim();
+
+      if (isSelectMode) {
+        router.replace({
+          pathname: returnTo || '/(tabs)/receptionist-tools/create-appointment',
+          params: { patientId: id, patientCode: patientCode || undefined },
+        } as any);
+        return;
+      }
+
+      router.push(`/(tabs)/receptionist-tools/patients/${encodeURIComponent(patientCode || id)}` as any);
+    },
+    [isSelectMode, returnTo, router]
+  );
 
   const submitSearch = () => {
     if (page !== 1) {
@@ -190,13 +219,10 @@ export default function PatientSearchScreen() {
               const name = `${displayFirst} ${displayLast}`.trim() || t('receptionist.patients.patientFallback');
               const pic = String(p.profilePictureUrl || '').trim();
               const lastAppt = p.lastAppointmentDate ? formatDate(p.lastAppointmentDate, i18n.language) : '';
+              const patientCode = String(p.patientCode || '').trim();
 
               return (
-                <Pressable
-                  key={p.patientId}
-                  className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white"
-                  onPress={() => router.push(`/(tabs)/receptionist-tools/patients/${encodeURIComponent(String(p.patientId))}` as any)}
-                >
+                <Pressable key={p.patientId} className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white" onPress={() => openPatient(p)}>
                   <View className="flex-row items-center gap-3 px-4 py-4" style={{ flexDirection: isRTL ? 'row-reverse' : 'row' }}>
                     {pic ? (
                       <Image source={{ uri: pic }} style={{ width: 44, height: 44, borderRadius: 16, backgroundColor: '#E5E7EB' }} />
@@ -213,6 +239,11 @@ export default function PatientSearchScreen() {
                       <Text className="mt-1 text-xs font-semibold text-slate-600" numberOfLines={1} style={{ textAlign: isRTL ? 'right' : 'left' }}>
                         {String(p.email || '')}
                       </Text>
+                      {patientCode ? (
+                        <Text className="mt-1 text-[11px] font-bold text-slate-500" numberOfLines={1} style={{ textAlign: isRTL ? 'right' : 'left' }}>
+                          {patientCode}
+                        </Text>
+                      ) : null}
                       {p.phoneNumber ? (
                         <Text className="mt-1 text-xs font-semibold text-slate-500" numberOfLines={1} style={{ textAlign: isRTL ? 'right' : 'left' }}>
                           {String(p.phoneNumber)}

@@ -25,7 +25,9 @@ type CombinedUser struct {
 	FirstNameAr           string `json:"firstNameAr"`
 	LastName              string `json:"lastName"`
 	LastNameAr            string `json:"lastNameAr"`
+	Sex                   string `json:"sex,omitempty"`
 	UserType              string `json:"userType"`
+	PatientCode           string `json:"patientCode,omitempty"`
 	UserProfilePictureURL string `json:"profile_photo_url"`
 }
 
@@ -206,11 +208,12 @@ func (s *ChatService) UploadImage(file multipart.File, header *multipart.FileHea
 
 func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType string) ([]CombinedUser, error) {
 	var combinedUsers []CombinedUser
+	searchPrefix := "%" + strings.TrimSpace(inputName) + "%"
 
 	switch currentUserType {
-	case "patient", "receptionist":
+	case "patient":
 		query := `
-            SELECT DISTINCT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), di.profile_photo_url
+            SELECT DISTINCT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), COALESCE(di.sex, ''), '' AS patient_code, di.profile_photo_url
             FROM doctor_info di
             LEFT JOIN followers f ON di.doctor_id = f.doctor_id AND f.follower_id = $2
             LEFT JOIN appointments apt ON di.doctor_id = apt.doctor_id AND apt.patient_id = $2 AND apt.canceled = FALSE
@@ -223,7 +226,7 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
             AND di.doctor_id != $2
             AND (f.follower_id IS NOT NULL OR apt.patient_id IS NOT NULL)`
 
-		rows, err := s.db.Query(context.Background(), query, inputName+"%", currentUserID)
+		rows, err := s.db.Query(context.Background(), query, searchPrefix, currentUserID)
 		if err != nil {
 			return nil, fmt.Errorf("error querying doctors for patient: %v", err)
 		}
@@ -231,7 +234,7 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
 
 		for rows.Next() {
 			var user CombinedUser
-			err := rows.Scan(&user.UserID, &user.FirstName, &user.FirstNameAr, &user.LastName, &user.LastNameAr, &user.UserProfilePictureURL)
+			err := rows.Scan(&user.UserID, &user.FirstName, &user.FirstNameAr, &user.LastName, &user.LastNameAr, &user.Sex, &user.PatientCode, &user.UserProfilePictureURL)
 			if err != nil {
 				log.Printf("Error scanning user: %v", err)
 				continue
@@ -245,10 +248,115 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
 			combinedUsers = append(combinedUsers, user)
 		}
 
+	case "receptionist":
+		doctorQuery := `
+            SELECT DISTINCT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), COALESCE(di.sex, ''), '' AS patient_code, di.profile_photo_url
+            FROM receptionists curr
+            JOIN doctor_info di ON di.doctor_id = curr.assigned_doctor_id
+            WHERE curr.receptionist_id = $2
+            AND (
+                LOWER(di.first_name || ' ' || di.last_name) LIKE LOWER($1)
+                OR LOWER(COALESCE(di.first_name_ar, '') || ' ' || COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(di.first_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(di.last_name_ar, '')) LIKE LOWER($1)
+            )`
+
+		doctorRows, err := s.db.Query(context.Background(), doctorQuery, searchPrefix, currentUserID)
+		if err != nil {
+			return nil, fmt.Errorf("error querying doctors for receptionist: %v", err)
+		}
+		defer doctorRows.Close()
+
+		for doctorRows.Next() {
+			var user CombinedUser
+			err := doctorRows.Scan(&user.UserID, &user.FirstName, &user.FirstNameAr, &user.LastName, &user.LastNameAr, &user.Sex, &user.PatientCode, &user.UserProfilePictureURL)
+			if err != nil {
+				log.Printf("Error scanning doctor user: %v", err)
+				continue
+			}
+			user.UserType = "doctor"
+			newProfilePictureURL, err := utils.GeneratePresignedObjectURL(user.UserProfilePictureURL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to generate presigned URL: %v", err)
+			}
+			user.UserProfilePictureURL = newProfilePictureURL
+			combinedUsers = append(combinedUsers, user)
+		}
+
+		patientQuery := `
+            SELECT DISTINCT pi.patient_id, pi.first_name, COALESCE(pi.first_name_ar, ''), pi.last_name, COALESCE(pi.last_name_ar, ''), COALESCE(pi.sex, ''), COALESCE(pi.patient_code, ''), pi.profile_photo_url
+            FROM receptionists curr
+            JOIN appointments apt ON apt.doctor_id = curr.assigned_doctor_id AND apt.canceled = FALSE
+            JOIN patient_info pi ON pi.patient_id = apt.patient_id
+            WHERE curr.receptionist_id = $2
+            AND (
+                LOWER(pi.first_name || ' ' || pi.last_name) LIKE LOWER($1)
+                OR LOWER(COALESCE(pi.first_name_ar, '') || ' ' || COALESCE(pi.last_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(pi.first_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(pi.last_name_ar, '')) LIKE LOWER($1)
+            )`
+
+		patientRows, err := s.db.Query(context.Background(), patientQuery, searchPrefix, currentUserID)
+		if err != nil {
+			return nil, fmt.Errorf("error querying patients for receptionist: %v", err)
+		}
+		defer patientRows.Close()
+
+		for patientRows.Next() {
+			var user CombinedUser
+			err := patientRows.Scan(&user.UserID, &user.FirstName, &user.FirstNameAr, &user.LastName, &user.LastNameAr, &user.Sex, &user.PatientCode, &user.UserProfilePictureURL)
+			if err != nil {
+				log.Printf("Error scanning patient user: %v", err)
+				continue
+			}
+			user.UserType = "patient"
+			newProfilePictureURL, err := utils.GeneratePresignedObjectURL(user.UserProfilePictureURL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to generate presigned URL: %v", err)
+			}
+			user.UserProfilePictureURL = newProfilePictureURL
+			combinedUsers = append(combinedUsers, user)
+		}
+
+		receptionistQuery := `
+            SELECT DISTINCT r.receptionist_id, r.first_name, COALESCE(r.first_name_ar, ''), r.last_name, COALESCE(r.last_name_ar, ''), COALESCE(r.sex, ''), '' AS patient_code, r.profile_photo_url
+            FROM receptionists curr
+            JOIN receptionists r ON r.assigned_doctor_id = curr.assigned_doctor_id
+            WHERE curr.receptionist_id = $2
+            AND r.receptionist_id != $2
+            AND (
+                LOWER(r.first_name || ' ' || r.last_name) LIKE LOWER($1)
+                OR LOWER(COALESCE(r.first_name_ar, '') || ' ' || COALESCE(r.last_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(r.first_name_ar, '')) LIKE LOWER($1)
+                OR LOWER(COALESCE(r.last_name_ar, '')) LIKE LOWER($1)
+            )`
+
+		receptionistRows, err := s.db.Query(context.Background(), receptionistQuery, searchPrefix, currentUserID)
+		if err != nil {
+			return nil, fmt.Errorf("error querying receptionists for receptionist: %v", err)
+		}
+		defer receptionistRows.Close()
+
+		for receptionistRows.Next() {
+			var user CombinedUser
+			err := receptionistRows.Scan(&user.UserID, &user.FirstName, &user.FirstNameAr, &user.LastName, &user.LastNameAr, &user.Sex, &user.PatientCode, &user.UserProfilePictureURL)
+			if err != nil {
+				log.Printf("Error scanning receptionist user: %v", err)
+				continue
+			}
+			user.UserType = "receptionist"
+			newProfilePictureURL, err := utils.GeneratePresignedObjectURL(user.UserProfilePictureURL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to generate presigned URL: %v", err)
+			}
+			user.UserProfilePictureURL = newProfilePictureURL
+			combinedUsers = append(combinedUsers, user)
+		}
+
 	case "doctor":
 		queries := map[string]string{
 			"patient": `
-                SELECT pi.patient_id, pi.first_name, COALESCE(pi.first_name_ar, ''), pi.last_name, COALESCE(pi.last_name_ar, ''), pi.profile_photo_url
+                SELECT pi.patient_id, pi.first_name, COALESCE(pi.first_name_ar, ''), pi.last_name, COALESCE(pi.last_name_ar, ''), COALESCE(pi.sex, ''), COALESCE(pi.patient_code, ''), pi.profile_photo_url
                 FROM patient_info pi
                 WHERE (
                     LOWER(pi.first_name || ' ' || pi.last_name) LIKE LOWER($1)
@@ -258,7 +366,7 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
                 )
                 AND pi.patient_id != $2`,
 			"doctor": `
-                SELECT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), di.profile_photo_url
+                SELECT di.doctor_id, di.first_name, COALESCE(di.first_name_ar, ''), di.last_name, COALESCE(di.last_name_ar, ''), COALESCE(di.sex, ''), '' AS patient_code, di.profile_photo_url
                 FROM doctor_info di
                 WHERE (
                     LOWER(di.first_name || ' ' || di.last_name) LIKE LOWER($1)
@@ -268,7 +376,7 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
                 )
                 AND di.doctor_id != $2`,
 			"receptionist": `
-                SELECT r.receptionist_id, r.first_name, COALESCE(r.first_name_ar, ''), r.last_name, COALESCE(r.last_name_ar, ''), r.profile_photo_url
+                SELECT r.receptionist_id, r.first_name, COALESCE(r.first_name_ar, ''), r.last_name, COALESCE(r.last_name_ar, ''), COALESCE(r.sex, ''), '' AS patient_code, r.profile_photo_url
                 FROM receptionists r
                 WHERE (
                     LOWER(r.first_name || ' ' || r.last_name) LIKE LOWER($1)
@@ -280,7 +388,7 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
 		}
 
 		for userType, query := range queries {
-			rows, err := s.db.Query(context.Background(), query, inputName+"%", currentUserID)
+			rows, err := s.db.Query(context.Background(), query, searchPrefix, currentUserID)
 			if err != nil {
 				return nil, fmt.Errorf("error querying %s table: %v", userType, err)
 			}
@@ -288,7 +396,7 @@ func (s *ChatService) SearchUsers(inputName, currentUserID, currentUserType stri
 
 			for rows.Next() {
 				var user CombinedUser
-				err := rows.Scan(&user.UserID, &user.FirstName, &user.FirstNameAr, &user.LastName, &user.LastNameAr, &user.UserProfilePictureURL)
+				err := rows.Scan(&user.UserID, &user.FirstName, &user.FirstNameAr, &user.LastName, &user.LastNameAr, &user.Sex, &user.PatientCode, &user.UserProfilePictureURL)
 				if err != nil {
 					log.Printf("Error scanning user: %v", err)
 					continue

@@ -226,6 +226,7 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE TABLE IF NOT EXISTS patient_info (
 			patient_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
+			patient_code VARCHAR(24) NOT NULL DEFAULT ('PT-' || UPPER(SUBSTRING(REPLACE(gen_random_uuid()::text, '-', '') FROM 1 FOR 16))),
 			username VARCHAR(50) UNIQUE NOT NULL,
 			first_name VARCHAR(50) NOT NULL,
 			first_name_ar VARCHAR(50),
@@ -263,6 +264,14 @@ func createTables(conn *pgxpool.Pool) error {
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 		)`,
+
+		`ALTER TABLE patient_info ADD COLUMN IF NOT EXISTS patient_code VARCHAR(24)`,
+		`ALTER TABLE patient_info ALTER COLUMN patient_code SET DEFAULT ('PT-' || UPPER(SUBSTRING(REPLACE(gen_random_uuid()::text, '-', '') FROM 1 FOR 16)))`,
+		`UPDATE patient_info
+			SET patient_code = ('PT-' || UPPER(SUBSTRING(REPLACE(gen_random_uuid()::text, '-', '') FROM 1 FOR 16)))
+			WHERE patient_code IS NULL OR BTRIM(patient_code) = ''`,
+		`ALTER TABLE patient_info ALTER COLUMN patient_code SET NOT NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_patient_info_patient_code ON patient_info(patient_code)`,
 
 		`CREATE TABLE IF NOT EXISTS availabilities (
 			availability_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,

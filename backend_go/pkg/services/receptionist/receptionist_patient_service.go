@@ -45,6 +45,47 @@ func NewReceptionistPatientService(db *pgxpool.Pool, cfg *config.Config) *Recept
 	}
 }
 
+func (s *ReceptionistPatientService) resolvePatientID(ctx context.Context, patientRef string) (uuid.UUID, error) {
+	trimmedRef := strings.TrimSpace(patientRef)
+	if trimmedRef == "" {
+		return uuid.Nil, fmt.Errorf("patient reference is required")
+	}
+
+	var patientID uuid.UUID
+	err := s.db.QueryRow(
+		ctx,
+		`SELECT ref_id
+		 FROM (
+			SELECT patient_id AS ref_id
+			FROM patient_info
+			WHERE patient_id::text = $1
+				OR LOWER(COALESCE(patient_code, '')) = LOWER($1)
+
+			UNION ALL
+
+			SELECT doctor_id AS ref_id
+			FROM doctor_info
+			WHERE doctor_id::text = $1
+
+			UNION ALL
+
+			SELECT receptionist_id AS ref_id
+			FROM receptionists
+			WHERE receptionist_id::text = $1
+		 ) refs
+		 LIMIT 1`,
+		trimmedRef,
+	).Scan(&patientID)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return uuid.Nil, fmt.Errorf("patient not found")
+		}
+		return uuid.Nil, fmt.Errorf("failed to resolve patient reference: %v", err)
+	}
+
+	return patientID, nil
+}
+
 func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req models.PatientSearchRequest) ([]models.PatientSearchResult, int, error) {
 	ctx := context.Background()
 
@@ -86,6 +127,7 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 	baseQuery := `
 		SELECT DISTINCT
 			p.patient_id,
+			COALESCE(p.patient_code, '') AS patient_code,
 			p.first_name,
 			COALESCE(p.first_name_ar, '') AS first_name_ar,
 			p.last_name,
@@ -120,8 +162,8 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 
 	if req.SearchQuery != "" {
 		searchPattern := "%" + strings.ToLower(req.SearchQuery) + "%"
-		baseQuery += fmt.Sprintf(" AND (LOWER(p.first_name || ' ' || p.last_name) LIKE $%d OR LOWER(COALESCE(p.first_name_ar,'') || ' ' || COALESCE(p.last_name_ar,'')) LIKE $%d OR LOWER(p.email) LIKE $%d)", argCount, argCount, argCount)
-		countQuery += fmt.Sprintf(" AND (LOWER(p.first_name || ' ' || p.last_name) LIKE $%d OR LOWER(COALESCE(p.first_name_ar,'') || ' ' || COALESCE(p.last_name_ar,'')) LIKE $%d OR LOWER(p.email) LIKE $%d)", argCount, argCount, argCount)
+		baseQuery += fmt.Sprintf(" AND (LOWER(p.first_name || ' ' || p.last_name) LIKE $%d OR LOWER(COALESCE(p.first_name_ar,'') || ' ' || COALESCE(p.last_name_ar,'')) LIKE $%d OR LOWER(p.email) LIKE $%d OR LOWER(COALESCE(p.patient_code,'')) LIKE $%d OR LOWER(p.patient_id::text) LIKE $%d)", argCount, argCount, argCount, argCount, argCount)
+		countQuery += fmt.Sprintf(" AND (LOWER(p.first_name || ' ' || p.last_name) LIKE $%d OR LOWER(COALESCE(p.first_name_ar,'') || ' ' || COALESCE(p.last_name_ar,'')) LIKE $%d OR LOWER(p.email) LIKE $%d OR LOWER(COALESCE(p.patient_code,'')) LIKE $%d OR LOWER(p.patient_id::text) LIKE $%d)", argCount, argCount, argCount, argCount, argCount)
 		args = append(args, searchPattern)
 		argCount++
 	}
@@ -141,7 +183,7 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 	}
 
 	baseQuery += `
-		GROUP BY p.patient_id, p.first_name, p.first_name_ar, p.last_name, p.last_name_ar, p.email, p.phone_number, p.age, p.sex, p.profile_photo_url
+		GROUP BY p.patient_id, p.patient_code, p.first_name, p.first_name_ar, p.last_name, p.last_name_ar, p.email, p.phone_number, p.age, p.sex, p.profile_photo_url
 		ORDER BY last_appointment_date DESC NULLS LAST`
 
 	countArgsCount := argCount
@@ -179,6 +221,7 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 
 		err := rows.Scan(
 			&patient.PatientID,
+			&patient.PatientCode,
 			&patient.FirstName,
 			&patient.FirstNameAr,
 			&patient.LastName,
@@ -240,9 +283,14 @@ func (s *ReceptionistPatientService) GetPatientDetailedInfo(receptionistID, pati
 		return nil, nil, fmt.Errorf("receptionist is not assigned to this doctor")
 	}
 
+	resolvedPatientID, err := s.resolvePatientID(ctx, patientID)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	patientQuery := `
 		SELECT 
-			patient_id, username,
+			patient_id, COALESCE(patient_code, ''), username,
 			first_name, COALESCE(first_name_ar, ''),
 			last_name, COALESCE(last_name_ar, ''),
 			email, phone_number, 
@@ -257,8 +305,9 @@ func (s *ReceptionistPatientService) GetPatientDetailedInfo(receptionistID, pati
 	var zipCode, countryName, bio, location, profilePictureURL sql.NullString
 	var age sql.NullInt32
 
-	err = s.db.QueryRow(ctx, patientQuery, patientID).Scan(
+	err = s.db.QueryRow(ctx, patientQuery, resolvedPatientID).Scan(
 		&patient.PatientID,
+		&patient.PatientCode,
 		&patient.Username,
 		&patient.FirstName,
 		&patient.FirstNameAr,
@@ -353,7 +402,7 @@ func (s *ReceptionistPatientService) GetPatientDetailedInfo(receptionistID, pati
 		WHERE a.patient_id = $1 AND a.doctor_id = $2
 		ORDER BY a.appointment_start DESC`
 
-	rows, err := s.db.Query(ctx, appointmentsQuery, patientID, doctorID)
+	rows, err := s.db.Query(ctx, appointmentsQuery, resolvedPatientID, doctorID)
 	if err != nil {
 		log.Printf("Failed to get patient appointments: %v", err)
 		return nil, nil, fmt.Errorf("failed to get patient appointments: %v", err)
@@ -457,15 +506,17 @@ func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req mo
 		(patient_id, username, first_name, first_name_ar, last_name, last_name_ar, email, hashed_password, salt, 
 		 phone_number, age, sex, birth_date, street_address, city_name, state_name, 
 		 zip_code, country_name, bio, location, profile_photo_url, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+		RETURNING patient_code`
 
 	now := time.Now()
-	_, err = tx.Exec(ctx, insertQuery,
+	var patientCode string
+	err = tx.QueryRow(ctx, insertQuery,
 		patientID, req.Username, req.FirstName, nullIfEmpty(req.FirstNameAr), req.LastName, nullIfEmpty(req.LastNameAr), req.Email,
 		string(hashedPassword), salt, req.PhoneNumber, req.Age, req.Sex,
 		req.BirthDate, req.StreetAddress, req.CityName, req.StateName,
 		req.ZipCode, req.CountryName, req.Bio, req.Location, req.ProfilePictureURL,
-		now, now)
+		now, now).Scan(&patientCode)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to insert patient: %v", err)
@@ -478,6 +529,7 @@ func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req mo
 
 	patient := &models.PatientDetailedInfo{
 		PatientID:         patientID,
+		PatientCode:       patientCode,
 		Username:          req.Username,
 		FirstName:         req.FirstName,
 		FirstNameAr:       req.FirstNameAr,
@@ -506,6 +558,14 @@ func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req mo
 func (s *ReceptionistPatientService) CreateAppointment(receptionistID string, req models.CreateAppointmentRequest) (*models.PatientAppointmentDetail, error) {
 	ctx := context.Background()
 
+	patientReference := strings.TrimSpace(req.PatientCode)
+	if patientReference == "" {
+		patientReference = strings.TrimSpace(req.PatientID)
+	}
+	if patientReference == "" {
+		return nil, fmt.Errorf("patient reference is required")
+	}
+
 	var assignedDoctorID sql.NullString
 	err := s.db.QueryRow(ctx, "SELECT assigned_doctor_id FROM receptionists WHERE receptionist_id = $1", receptionistID).Scan(&assignedDoctorID)
 	if err != nil {
@@ -516,6 +576,11 @@ func (s *ReceptionistPatientService) CreateAppointment(receptionistID string, re
 	if !assignedDoctorID.Valid || assignedDoctorID.String != req.DoctorID {
 		log.Printf("CreateAppointment: receptionist is not assigned to this doctor")
 		return nil, fmt.Errorf("receptionist is not assigned to this doctor")
+	}
+
+	resolvedPatientID, err := s.resolvePatientID(ctx, patientReference)
+	if err != nil {
+		return nil, err
 	}
 
 	appointmentStart, err := time.Parse(time.RFC3339Nano, req.AppointmentStart)
@@ -574,7 +639,7 @@ func (s *ReceptionistPatientService) CreateAppointment(receptionistID string, re
 
 	now := time.Now()
 	_, err = tx.Exec(ctx, insertQuery,
-		appointmentID, req.PatientID, req.DoctorID, receptionistID, appointmentStart, appointmentEnd, req.AppointmentType, req.Title, req.Notes, "receptionist", now, now)
+		appointmentID, resolvedPatientID, req.DoctorID, receptionistID, appointmentStart, appointmentEnd, req.AppointmentType, req.Title, req.Notes, "receptionist", now, now)
 
 	if err != nil {
 		log.Printf("CreateAppointment: failed to insert appointment: %v", err)
@@ -598,7 +663,7 @@ func (s *ReceptionistPatientService) CreateAppointment(receptionistID string, re
 		AppointmentID:    appointmentID,
 		DoctorID:         req.DoctorID,
 		ReceptionistID:   receptionistID,
-		PatientID:        req.PatientID,
+		PatientID:        resolvedPatientID.String(),
 		AppointmentStart: appointmentStart,
 		AppointmentEnd:   appointmentEnd,
 		AppointmentType:  req.AppointmentType,

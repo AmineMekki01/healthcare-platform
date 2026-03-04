@@ -34,7 +34,9 @@ export type ChatSearchUser = {
   firstNameAr?: string;
   lastName: string;
   lastNameAr?: string;
+  sex?: string;
   userType: string;
+  patientCode?: string;
   profile_photo_url?: string;
 };
 
@@ -133,8 +135,7 @@ export const chatService = {
 
   async searchUsers(params: { name: string }): Promise<ChatSearchUser[]> {
     const name = String(params.name || '').trim();
-    if (!name) return [];
-    const data = (await apiFetchAuth(`/api/v1/chats/search${qs({ name })}`)) as any;
+    const data = (await apiFetchAuth(`/api/v1/chats/search${qs({ name: name || undefined })}`)) as any;
     const users = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
     return users as ChatSearchUser[];
   },
