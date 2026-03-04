@@ -445,6 +445,7 @@ func createTables(conn *pgxpool.Pool) error {
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
 			chat_id uuid NOT NULL REFERENCES chatbot_chats(id) ON DELETE CASCADE,
 			user_id uuid NOT NULL,
+			patient_id uuid,
 			model VARCHAR(255) NOT NULL,
 			role VARCHAR(20) NOT NULL,
 			content TEXT NOT NULL,
@@ -453,6 +454,7 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE INDEX IF NOT EXISTS idx_chatbot_messages_chat_id ON chatbot_messages(chat_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_chatbot_messages_created_at ON chatbot_messages(created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_chatbot_messages_patient_id ON chatbot_messages(patient_id)`,
 
 		`CREATE TABLE IF NOT EXISTS chatbot_documents (
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
