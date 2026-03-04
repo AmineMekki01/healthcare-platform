@@ -16,13 +16,15 @@ const (
 	contextTruncationSuffix    = "\n...[truncated]"
 )
 
-func (s *ChatbotService) buildAgentInput(ctx context.Context, chatID, userInput string) string {
+func (s *ChatbotService) buildAgentInput(ctx context.Context, chatID, patientID, userInput string) string {
 	trimmedInput := strings.TrimSpace(userInput)
 	if trimmedInput == "" {
 		return userInput
 	}
 
-	historyContext, historyMessages, err := s.buildConversationContextFromRecentMessages(ctx, chatID, contextRecentMessageLimit, contextRecentMessageChars)
+	normalizedPatientID := strings.TrimSpace(patientID)
+
+	historyContext, historyMessages, err := s.buildConversationContextFromRecentMessages(ctx, chatID, normalizedPatientID, contextRecentMessageLimit, contextRecentMessageChars)
 	if err != nil {
 		log.Printf("[chatbot-agent] failed to build recent chat memory chat_id=%s err=%v", chatID, err)
 	}
@@ -55,8 +57,9 @@ CURRENT DOCTOR QUESTION:
 %s`, contextPackage, trimmedInput)
 
 	log.Printf(
-		"[chatbot-agent] assembled context package chat_id=%s history_messages=%d grounding_docs=%d context_chars=%d",
+		"[chatbot-agent] assembled context package chat_id=%s patient_scope=%q history_messages=%d grounding_docs=%d context_chars=%d",
 		chatID,
+		normalizedPatientID,
 		historyMessages,
 		groundingDocs,
 		runeCount(contextPackage),
@@ -65,8 +68,8 @@ CURRENT DOCTOR QUESTION:
 	return assembledInput
 }
 
-func (s *ChatbotService) buildConversationContextFromRecentMessages(ctx context.Context, chatID string, limit int, maxChars int) (string, int, error) {
-	messages, err := s.repo.GetChatRecentMessages(ctx, chatID, limit)
+func (s *ChatbotService) buildConversationContextFromRecentMessages(ctx context.Context, chatID string, patientID string, limit int, maxChars int) (string, int, error) {
+	messages, err := s.repo.GetChatRecentMessages(ctx, chatID, patientID, limit)
 	if err != nil {
 		return "", 0, err
 	}

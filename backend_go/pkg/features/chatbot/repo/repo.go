@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v4"
 	"github.com/jackc/pgx/v4/pgxpool"
@@ -116,7 +117,7 @@ func (r *ChatbotRepo) CreateChat(ctx context.Context, chat *Chat) error {
 
 func (r *ChatbotRepo) GetChatMessages(ctx context.Context, chatID string) ([]Message, error) {
 	query := `
-		SELECT id, chat_id, user_id, model, role, content, created_at
+		SELECT id, chat_id, user_id, patient_id, model, role, content, created_at
 		FROM chatbot_messages
 		WHERE chat_id = $1
 		ORDER BY created_at ASC
@@ -131,7 +132,7 @@ func (r *ChatbotRepo) GetChatMessages(ctx context.Context, chatID string) ([]Mes
 	for rows.Next() {
 		var m Message
 		if err := rows.Scan(
-			&m.ID, &m.ChatID, &m.UserID, &m.Model, &m.Role, &m.Content, &m.CreatedAt,
+			&m.ID, &m.ChatID, &m.UserID, &m.PatientID, &m.Model, &m.Role, &m.Content, &m.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -140,20 +141,39 @@ func (r *ChatbotRepo) GetChatMessages(ctx context.Context, chatID string) ([]Mes
 	return messages, nil
 }
 
-func (r *ChatbotRepo) GetChatRecentMessages(ctx context.Context, chatID string, limit int) ([]Message, error) {
+func (r *ChatbotRepo) GetChatRecentMessages(ctx context.Context, chatID string, patientID string, limit int) ([]Message, error) {
 	if limit <= 0 {
 		limit = 8
 	}
 
-	query := `
-		SELECT id, chat_id, user_id, model, role, content, created_at
-		FROM chatbot_messages
-		WHERE chat_id = $1
-		ORDER BY created_at DESC
-		LIMIT $2
-	`
+	normalizedPatientID := strings.TrimSpace(patientID)
 
-	rows, err := r.db.Query(ctx, query, chatID, limit)
+	var (
+		rows pgx.Rows
+		err  error
+	)
+
+	if normalizedPatientID != "" {
+		query := `
+			SELECT id, chat_id, user_id, patient_id, model, role, content, created_at
+			FROM chatbot_messages
+			WHERE chat_id = $1
+			AND patient_id = $2
+			ORDER BY created_at DESC
+			LIMIT $3
+		`
+		rows, err = r.db.Query(ctx, query, chatID, normalizedPatientID, limit)
+	} else {
+		query := `
+			SELECT id, chat_id, user_id, patient_id, model, role, content, created_at
+			FROM chatbot_messages
+			WHERE chat_id = $1
+			AND patient_id IS NULL
+			ORDER BY created_at DESC
+			LIMIT $2
+		`
+		rows, err = r.db.Query(ctx, query, chatID, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +183,7 @@ func (r *ChatbotRepo) GetChatRecentMessages(ctx context.Context, chatID string, 
 	for rows.Next() {
 		var m Message
 		if err := rows.Scan(
-			&m.ID, &m.ChatID, &m.UserID, &m.Model, &m.Role, &m.Content, &m.CreatedAt,
+			&m.ID, &m.ChatID, &m.UserID, &m.PatientID, &m.Model, &m.Role, &m.Content, &m.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -183,11 +203,11 @@ func (r *ChatbotRepo) GetChatRecentMessages(ctx context.Context, chatID string, 
 
 func (r *ChatbotRepo) CreateMessage(ctx context.Context, msg *Message) error {
 	query := `
-		INSERT INTO chatbot_messages (id, chat_id, user_id, model, role, content, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO chatbot_messages (id, chat_id, user_id, patient_id, model, role, content, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id
 	`
-	err := r.db.QueryRow(ctx, query, msg.ID, msg.ChatID, msg.UserID, msg.Model, msg.Role, msg.Content, msg.CreatedAt).Scan(&msg.ID)
+	err := r.db.QueryRow(ctx, query, msg.ID, msg.ChatID, msg.UserID, msg.PatientID, msg.Model, msg.Role, msg.Content, msg.CreatedAt).Scan(&msg.ID)
 	if err != nil {
 		return err
 	}
@@ -203,17 +223,17 @@ func (r *ChatbotRepo) CreateMessagePair(ctx context.Context, userMsg, assistantM
 	}
 
 	insertQuery := `
-		INSERT INTO chatbot_messages (id, chat_id, user_id, model, role, content, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO chatbot_messages (id, chat_id, user_id, patient_id, model, role, content, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id
 	`
 
-	if err := tx.QueryRow(ctx, insertQuery, userMsg.ID, userMsg.ChatID, userMsg.UserID, userMsg.Model, userMsg.Role, userMsg.Content, userMsg.CreatedAt).Scan(&userMsg.ID); err != nil {
+	if err := tx.QueryRow(ctx, insertQuery, userMsg.ID, userMsg.ChatID, userMsg.UserID, userMsg.PatientID, userMsg.Model, userMsg.Role, userMsg.Content, userMsg.CreatedAt).Scan(&userMsg.ID); err != nil {
 		_ = tx.Rollback(ctx)
 		return err
 	}
 
-	if err := tx.QueryRow(ctx, insertQuery, assistantMsg.ID, assistantMsg.ChatID, assistantMsg.UserID, assistantMsg.Model, assistantMsg.Role, assistantMsg.Content, assistantMsg.CreatedAt).Scan(&assistantMsg.ID); err != nil {
+	if err := tx.QueryRow(ctx, insertQuery, assistantMsg.ID, assistantMsg.ChatID, assistantMsg.UserID, assistantMsg.PatientID, assistantMsg.Model, assistantMsg.Role, assistantMsg.Content, assistantMsg.CreatedAt).Scan(&assistantMsg.ID); err != nil {
 		_ = tx.Rollback(ctx)
 		return err
 	}

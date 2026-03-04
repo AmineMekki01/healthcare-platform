@@ -21,6 +21,12 @@ func (s *ChatbotService) AgentResponse(ctx context.Context, input string, sessio
 		return nil, fmt.Errorf("agent manager not initialized")
 	}
 
+	normalizedPatientID := strings.TrimSpace(patientID)
+	var patientIDPtr *string
+	if normalizedPatientID != "" {
+		patientIDPtr = &normalizedPatientID
+	}
+
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, fmt.Errorf("chat_id is required")
 	}
@@ -33,16 +39,16 @@ func (s *ChatbotService) AgentResponse(ctx context.Context, input string, sessio
 		return nil, err
 	}
 
-	if strings.TrimSpace(patientID) != "" {
-		if err := s.repo.EnsureDoctorPatientAccess(ctx, userID, patientID); err != nil {
+	if normalizedPatientID != "" {
+		if err := s.repo.EnsureDoctorPatientAccess(ctx, userID, normalizedPatientID); err != nil {
 			return nil, err
 		}
 	}
 
 	rawInput := input
-	agentInput := s.buildAgentInput(ctx, sessionID, rawInput)
+	agentInput := s.buildAgentInput(ctx, sessionID, normalizedPatientID, rawInput)
 
-	response, err := s.agent.ProcessQuery(ctx, agentInput, sessionID, patientID, userID)
+	response, err := s.agent.ProcessQuery(ctx, agentInput, sessionID, normalizedPatientID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +58,7 @@ func (s *ChatbotService) AgentResponse(ctx context.Context, input string, sessio
 		ID:        uuid.New().String(),
 		ChatID:    sessionID,
 		UserID:    userID,
+		PatientID: patientIDPtr,
 		Model:     "tbibi-healthcare-assistant",
 		Role:      "user",
 		Content:   rawInput,
@@ -62,6 +69,7 @@ func (s *ChatbotService) AgentResponse(ctx context.Context, input string, sessio
 		ID:        uuid.New().String(),
 		ChatID:    sessionID,
 		UserID:    userID,
+		PatientID: patientIDPtr,
 		Model:     "tbibi-healthcare-assistant",
 		Role:      "assistant",
 		Content:   response,

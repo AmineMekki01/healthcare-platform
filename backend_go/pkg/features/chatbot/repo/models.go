@@ -16,6 +16,7 @@ type Message struct {
 	ID        string    `json:"id" db:"id"`
 	ChatID    string    `json:"chat_id" db:"chat_id"`
 	UserID    string    `json:"user_id" db:"user_id"`
+	PatientID *string   `json:"patient_id,omitempty" db:"patient_id"`
 	Model     string    `json:"model" db:"model"`
 	Role      string    `json:"role" db:"role"`
 	Content   string    `json:"content" db:"content"`
