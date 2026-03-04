@@ -23,7 +23,7 @@ export default function ChatbotScreen() {
   const [input, setInput] = useState('');
   const [selection, setSelection] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
 
-  const [mentionedPatients, setMentionedPatients] = useState<Map<string, PatientSearchResult>>(new Map());
+  const [activePatientContext, setActivePatientContext] = useState<PatientSearchResult | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionResults, setMentionResults] = useState<PatientSearchResult[]>([]);
   const [mentionVisible, setMentionVisible] = useState(false);
@@ -44,10 +44,7 @@ export default function ChatbotScreen() {
 
   const canUseChatbot = isAuthenticated && isDoctor;
 
-  const selectedPatientId = useMemo(() => {
-    const first = Array.from(mentionedPatients.values())[0];
-    return first?.patient_id || null;
-  }, [mentionedPatients]);
+  const selectedPatientId = activePatientContext?.patient_id || null;
 
   const selectedChatTitle = useMemo(() => {
     if (!selectedChatId) return null;
@@ -113,6 +110,10 @@ export default function ChatbotScreen() {
     fetchMessages(selectedChatId);
     fetchDocuments(selectedChatId);
   }, [fetchDocuments, fetchMessages, selectedChatId]);
+
+  useEffect(() => {
+    setActivePatientContext(null);
+  }, [selectedChatId]);
 
   const updateMentionState = useCallback(
     (value: string, cursor: number) => {
@@ -202,21 +203,13 @@ export default function ChatbotScreen() {
       setMentionVisible(false);
       setMentionQuery(null);
 
-      setMentionedPatients((prev) => {
-        const updated = new Map(prev);
-        updated.set(patient.full_name, patient);
-        return updated;
-      });
+      setActivePatientContext(patient);
     },
     [input, selection.start]
   );
 
-  const removeMention = useCallback((name: string) => {
-    setMentionedPatients((prev) => {
-      const updated = new Map(prev);
-      updated.delete(name);
-      return updated;
-    });
+  const removeMention = useCallback(() => {
+    setActivePatientContext(null);
   }, []);
 
   const renderContentWithMentions = useCallback(
@@ -396,7 +389,6 @@ export default function ChatbotScreen() {
 
     setMessages((prev) => [...prev, userMessage]);
     setInput('');
-    setMentionedPatients(new Map());
     setMentionVisible(false);
     setMentionQuery(null);
 
@@ -406,6 +398,7 @@ export default function ChatbotScreen() {
         content,
         chatId: selectedChatId,
         patientId: selectedPatientId,
+        patientMentions: selectedPatientId ? [selectedPatientId] : [],
       });
 
       setMessages((prev) => {
@@ -513,16 +506,15 @@ export default function ChatbotScreen() {
           />
 
           <View className="border-t border-hc-border bg-hc-surface p-4">
-            {mentionedPatients.size > 0 ? (
-              <View className="mb-3 flex-row flex-wrap gap-2">
-                {Array.from(mentionedPatients.keys()).map((name) => (
-                  <View key={name} className="flex-row items-center gap-2 rounded-full border border-hc-border bg-hc-bg px-3 py-2 shadow-sm">
-                    <Text className="font-extrabold text-hc-text">@{name}</Text>
-                    <Pressable onPress={() => removeMention(name)}>
-                      <Text className="font-extrabold text-hc-muted">×</Text>
-                    </Pressable>
-                  </View>
-                ))}
+            {activePatientContext ? (
+              <View className="mb-3 flex-row items-center gap-2 rounded-2xl border border-hc-border bg-hc-bg px-3 py-2 shadow-sm">
+                <Text className="text-xs font-semibold text-hc-muted">
+                  {t('chatbot.activePatientContext', { defaultValue: 'Active patient context' })}
+                </Text>
+                <Text className="font-extrabold text-hc-text">@{activePatientContext.full_name}</Text>
+                <Pressable onPress={removeMention}>
+                  <Text className="font-extrabold text-hc-muted">×</Text>
+                </Pressable>
               </View>
             ) : null}
 
