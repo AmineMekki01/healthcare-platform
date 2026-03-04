@@ -15,6 +15,28 @@ type ChatbotHandler struct {
 	svc *service.ChatbotService
 }
 
+func normalizePatientMentions(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]struct{}, len(raw))
+	normalized := make([]string, 0, len(raw))
+	for _, mention := range raw {
+		id := strings.TrimSpace(mention)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		normalized = append(normalized, id)
+	}
+
+	return normalized
+}
+
 func NewChatbotHandler(svc *service.ChatbotService) *ChatbotHandler {
 	return &ChatbotHandler{svc: svc}
 }
@@ -127,11 +149,13 @@ func (h *ChatbotHandler) AgentResponse(c *gin.Context) {
 	}
 
 	var req struct {
-		Content        string `json:"content"`
-		ChatID         string `json:"chatId"`
-		ChatIDSnake    string `json:"chat_id"`
-		PatientID      string `json:"patientId"`
-		PatientIDSnake string `json:"patient_id"`
+		Content              string   `json:"content"`
+		ChatID               string   `json:"chatId"`
+		ChatIDSnake          string   `json:"chat_id"`
+		PatientID            string   `json:"patientId"`
+		PatientIDSnake       string   `json:"patient_id"`
+		PatientMentions      []string `json:"patientMentions"`
+		PatientMentionsSnake []string `json:"patient_mentions"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request payload"})
@@ -144,8 +168,30 @@ func (h *ChatbotHandler) AgentResponse(c *gin.Context) {
 	if req.PatientID == "" {
 		req.PatientID = req.PatientIDSnake
 	}
+	if len(req.PatientMentions) == 0 {
+		req.PatientMentions = req.PatientMentionsSnake
+	}
 
-	if strings.TrimSpace(req.ChatID) == "" {
+	req.ChatID = strings.TrimSpace(req.ChatID)
+	req.PatientID = strings.TrimSpace(req.PatientID)
+	patientMentions := normalizePatientMentions(req.PatientMentions)
+
+	if len(patientMentions) > 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "single patient context required", "details": "only one patient mention is allowed per message"})
+		return
+	}
+
+	if len(patientMentions) == 1 {
+		mentionedPatientID := patientMentions[0]
+		if req.PatientID == "" {
+			req.PatientID = mentionedPatientID
+		} else if req.PatientID != mentionedPatientID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "single patient context required", "details": "patient_id does not match patient_mentions"})
+			return
+		}
+	}
+
+	if req.ChatID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "chat_id is required"})
 		return
 	}

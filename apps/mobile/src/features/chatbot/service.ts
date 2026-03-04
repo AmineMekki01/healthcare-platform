@@ -35,6 +35,13 @@ export type PatientSearchResult = {
   sex?: string;
 };
 
+type SendMessageParams = {
+  content: string;
+  chatId: string;
+  patientId?: string | null;
+  patientMentions?: string[];
+};
+
 const qs = (params: Record<string, string | number | null | undefined>) => {
   const usp = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
@@ -89,12 +96,20 @@ export const chatbotService = {
     return msgs.map((m) => ({ ...m, role: m.role || 'assistant' }));
   },
 
-  async sendMessage(params: { content: string; chatId: string; patientId?: string | null }): Promise<ChatMessage> {
+  async sendMessage(params: SendMessageParams): Promise<ChatMessage> {
+    const patientMentions = Array.from(
+      new Set(
+        (params.patientMentions || [])
+          .map((id) => String(id || '').trim())
+          .filter((id) => id.length > 0)
+      )
+    );
+
     const body = {
       chat_id: params.chatId,
       content: params.content,
       role: 'user',
-      patient_mentions: [],
+      patient_mentions: patientMentions,
       ...(params.patientId ? { patient_id: params.patientId } : {}),
     };
 
