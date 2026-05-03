@@ -621,7 +621,7 @@ func (s *DoctorService) getDoctorInsuranceCodes(doctorID uuid.UUID) ([]string, e
 func (s *DoctorService) getDoctorInsuranceProviders(doctorID uuid.UUID) ([]models.InsuranceProvider, error) {
 	providers := []models.InsuranceProvider{}
 	rows, err := s.db.Query(context.Background(), `
-		SELECT ip.provider_id, ip.code, ip.name, COALESCE(ip.name_ar, ''), COALESCE(ip.name_fr, '')
+		SELECT ip.provider_id, ip.code, ip.name, COALESCE(ip.name_ar, ''), COALESCE(ip.name_fr, ''), COALESCE(ip.category, 'assurance')
 		FROM doctor_insurance_providers dip
 		JOIN insurance_providers ip ON ip.provider_id = dip.provider_id
 		WHERE dip.doctor_id = $1
@@ -635,7 +635,7 @@ func (s *DoctorService) getDoctorInsuranceProviders(doctorID uuid.UUID) ([]model
 
 	for rows.Next() {
 		var p models.InsuranceProvider
-		if err := rows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr); err != nil {
+		if err := rows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr, &p.Category); err != nil {
 			continue
 		}
 		providers = append(providers, p)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"mime/multipart"
+	"strings"
 	"time"
 
 	"healthcare_backend/pkg/config"
@@ -867,7 +868,7 @@ func (s *SettingsService) GetDoctorAdditionalInfo(doctorID string) (map[string]i
 	acceptedInsurances := []models.InsuranceProvider{}
 	acceptedCodes := []string{}
 	insuranceQuery := `
-		SELECT ip.provider_id, ip.code, ip.name, COALESCE(ip.name_ar, ''), COALESCE(ip.name_fr, '')
+		SELECT ip.provider_id, ip.code, ip.name, COALESCE(ip.name_ar, ''), COALESCE(ip.name_fr, ''), COALESCE(ip.category, 'assurance')
 		FROM doctor_insurance_providers dip
 		JOIN insurance_providers ip ON ip.provider_id = dip.provider_id
 		WHERE dip.doctor_id = $1
@@ -879,7 +880,7 @@ func (s *SettingsService) GetDoctorAdditionalInfo(doctorID string) (map[string]i
 		defer insuranceRows.Close()
 		for insuranceRows.Next() {
 			var p models.InsuranceProvider
-			if err := insuranceRows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr); err != nil {
+			if err := insuranceRows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr, &p.Category); err != nil {
 				continue
 			}
 			acceptedInsurances = append(acceptedInsurances, p)
@@ -1173,7 +1174,7 @@ func (s *SettingsService) GetDoctorAdditionalInfo(doctorID string) (map[string]i
 func (s *SettingsService) ListInsuranceProviders() ([]models.InsuranceProvider, error) {
 	providers := []models.InsuranceProvider{}
 	rows, err := s.db.Query(context.Background(), `
-		SELECT provider_id, code, name, COALESCE(name_ar, ''), COALESCE(name_fr, '')
+		SELECT provider_id, code, name, COALESCE(name_ar, ''), COALESCE(name_fr, ''), COALESCE(category, 'assurance')
 		FROM insurance_providers
 		WHERE is_active = true
 		ORDER BY name
@@ -1185,7 +1186,7 @@ func (s *SettingsService) ListInsuranceProviders() ([]models.InsuranceProvider, 
 
 	for rows.Next() {
 		var p models.InsuranceProvider
-		if err := rows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr); err != nil {
+		if err := rows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr, &p.Category); err != nil {
 			continue
 		}
 		providers = append(providers, p)
@@ -1197,7 +1198,7 @@ func (s *SettingsService) ListInsuranceProviders() ([]models.InsuranceProvider, 
 func (s *SettingsService) ListActiveInsuranceProviders() ([]models.InsuranceProvider, error) {
 	providers := []models.InsuranceProvider{}
 	rows, err := s.db.Query(context.Background(), `
-		SELECT provider_id, code, name, COALESCE(name_ar, ''), COALESCE(name_fr, '')
+		SELECT provider_id, code, name, COALESCE(name_ar, ''), COALESCE(name_fr, ''), COALESCE(category, 'assurance')
 		FROM insurance_providers
 		WHERE is_active = true
 		ORDER BY name
@@ -1209,13 +1210,98 @@ func (s *SettingsService) ListActiveInsuranceProviders() ([]models.InsuranceProv
 
 	for rows.Next() {
 		var p models.InsuranceProvider
-		if err := rows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr); err != nil {
+		if err := rows.Scan(&p.ProviderID, &p.Code, &p.Name, &p.NameAr, &p.NameFr, &p.Category); err != nil {
 			continue
 		}
 		providers = append(providers, p)
 	}
 
 	return providers, nil
+}
+
+type InsuranceProviderInput struct {
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	NameAr   string `json:"nameAr"`
+	NameFr   string `json:"nameFr"`
+	Category string `json:"category"`
+}
+
+func normalizeInsuranceProviderCategory(raw string) string {
+	value := strings.TrimSpace(strings.ToLower(raw))
+	switch value {
+	case "amo", "base", "assurance_maladie_obligatoire":
+		return "amo"
+	case "mutuelle", "mutuelles", "complementaire", "complementary":
+		return "mutuelle"
+	case "assurance", "assurances", "private", "privée", "privee":
+		return "assurance"
+	default:
+		return "assurance"
+	}
+}
+
+func normalizeInsuranceProviderCode(raw string) string {
+	raw = strings.TrimSpace(strings.ToUpper(raw))
+	if raw == "" {
+		return ""
+	}
+
+	var builder strings.Builder
+	prevUnderscore := false
+	for _, r := range raw {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			builder.WriteRune(r)
+			prevUnderscore = false
+		default:
+			if !prevUnderscore {
+				builder.WriteRune('_')
+				prevUnderscore = true
+			}
+		}
+	}
+
+	code := strings.Trim(builder.String(), "_")
+	if len(code) > 80 {
+		code = code[:80]
+	}
+	return code
+}
+
+func (s *SettingsService) CreateInsuranceProvider(input InsuranceProviderInput) (*models.InsuranceProvider, error) {
+	code := normalizeInsuranceProviderCode(input.Code)
+	name := strings.TrimSpace(input.Name)
+	if code == "" || name == "" {
+		return nil, fmt.Errorf("code and name are required")
+	}
+	category := normalizeInsuranceProviderCategory(input.Category)
+
+	provider := models.InsuranceProvider{}
+	err := s.db.QueryRow(context.Background(), `
+		INSERT INTO insurance_providers (code, name, name_ar, name_fr, category, is_active, updated_at)
+		VALUES ($1, $2, $3, $4, $5, true, NOW())
+		ON CONFLICT (code) DO UPDATE SET
+			name = EXCLUDED.name,
+			name_ar = EXCLUDED.name_ar,
+			name_fr = EXCLUDED.name_fr,
+			category = EXCLUDED.category,
+			is_active = true,
+			updated_at = NOW()
+		RETURNING provider_id, code, name, COALESCE(name_ar, ''), COALESCE(name_fr, ''), COALESCE(category, 'assurance')
+	`, code, name, strings.TrimSpace(input.NameAr), strings.TrimSpace(input.NameFr), category).Scan(
+		&provider.ProviderID,
+		&provider.Code,
+		&provider.Name,
+		&provider.NameAr,
+		&provider.NameFr,
+		&provider.Category,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to save insurance provider: %v", err)
+	}
+
+	return &provider, nil
 }
 
 type DoctorAdditionalInfoData struct {

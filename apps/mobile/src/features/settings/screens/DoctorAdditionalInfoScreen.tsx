@@ -75,6 +75,48 @@ const uniqStrings = (arr: string[]) => {
   return out;
 };
 
+const normalizeInsuranceProviderCode = (raw: string) => {
+  const input = String(raw || '').trim().toUpperCase();
+  if (!input) return '';
+
+  let out = '';
+  let prevUnderscore = false;
+  for (const ch of input) {
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) {
+      out += ch;
+      prevUnderscore = false;
+    } else if (!prevUnderscore) {
+      out += '_';
+      prevUnderscore = true;
+    }
+  }
+
+  return out.replace(/^_+|_+$/g, '').slice(0, 80);
+};
+
+const INSURANCE_CATEGORIES = ['amo', 'mutuelle', 'assurance'] as const;
+type InsuranceCategory = (typeof INSURANCE_CATEGORIES)[number];
+
+const normalizeInsuranceCategory = (raw: string): InsuranceCategory => {
+  const value = String(raw || '').trim().toLowerCase();
+  if (value === 'amo' || value === 'base' || value === 'assurance_maladie_obligatoire') return 'amo';
+  if (value === 'mutuelle' || value === 'mutuelles' || value === 'complementaire' || value === 'complementary') return 'mutuelle';
+  return 'assurance';
+};
+
+const categoryLabel = (category: string, t: (key: string, opts?: any) => string) => {
+  const normalized = normalizeInsuranceCategory(category);
+  switch (normalized) {
+    case 'amo':
+      return t('settings.doctorInfo.insuranceCategories.amo', { defaultValue: 'AMO base' });
+    case 'mutuelle':
+      return t('settings.doctorInfo.insuranceCategories.mutuelle', { defaultValue: 'Mutuelles' });
+    case 'assurance':
+    default:
+      return t('settings.doctorInfo.insuranceCategories.assurance', { defaultValue: 'Assurances' });
+  }
+};
+
 export default function DoctorAdditionalInfoScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
@@ -92,6 +134,14 @@ export default function DoctorAdditionalInfoScreen() {
   const [success, setSuccess] = React.useState('');
 
   const [providers, setProviders] = React.useState<InsuranceProvider[]>([]);
+  const [insuranceModalOpen, setInsuranceModalOpen] = React.useState(false);
+  const [insuranceCreating, setInsuranceCreating] = React.useState(false);
+  const [insuranceFormError, setInsuranceFormError] = React.useState('');
+  const [insuranceFormName, setInsuranceFormName] = React.useState('');
+  const [insuranceFormCode, setInsuranceFormCode] = React.useState('');
+  const [insuranceFormNameAr, setInsuranceFormNameAr] = React.useState('');
+  const [insuranceFormNameFr, setInsuranceFormNameFr] = React.useState('');
+  const [insuranceFormCategory, setInsuranceFormCategory] = React.useState<InsuranceCategory>('assurance');
 
   const [consultationFee, setConsultationFee] = React.useState('0');
   const [acceptedInsuranceCodes, setAcceptedInsuranceCodes] = React.useState<string[]>([]);
@@ -127,6 +177,22 @@ export default function DoctorAdditionalInfoScreen() {
     [isArabic, isFrench]
   );
 
+  const openInsuranceProviderModal = React.useCallback(() => {
+    setInsuranceFormError('');
+    setInsuranceFormName('');
+    setInsuranceFormCode('');
+    setInsuranceFormNameAr('');
+    setInsuranceFormNameFr('');
+    setInsuranceFormCategory('assurance');
+    setInsuranceModalOpen(true);
+  }, []);
+
+  const closeInsuranceProviderModal = React.useCallback(() => {
+    if (insuranceCreating) return;
+    setInsuranceModalOpen(false);
+    setInsuranceFormError('');
+  }, [insuranceCreating]);
+
   const proficiencyLabels = React.useCallback(
     (codeRaw: string) => {
       const code = normalizeProficiencyCode(codeRaw);
@@ -140,6 +206,86 @@ export default function DoctorAdditionalInfoScreen() {
     },
     [t, tAr, tEn, tFr]
   );
+
+  const createInsuranceProvider = React.useCallback(async () => {
+    if (!doctorId || !isDoctor) return;
+
+    const name = String(insuranceFormName || '').trim();
+    const code = normalizeInsuranceProviderCode(insuranceFormCode || insuranceFormName);
+    if (!name || !code) {
+      setInsuranceFormError(t('common.errors.invalidInput', { defaultValue: 'Please enter a provider name.' }));
+      return;
+    }
+
+    setInsuranceCreating(true);
+    setInsuranceFormError('');
+    try {
+      const created = await settingsService.createInsuranceProvider({
+        code,
+        name,
+        nameAr: String(insuranceFormNameAr || '').trim() || undefined,
+        nameFr: String(insuranceFormNameFr || '').trim() || undefined,
+        category: insuranceFormCategory,
+      });
+
+      const nextAcceptedInsuranceCodes = uniqStrings([...acceptedInsuranceCodes, created.code]);
+
+      setProviders((prev) => {
+        const next = prev.filter((p) => p.code !== created.code);
+        return [...next, created].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      });
+      setAcceptedInsuranceCodes(nextAcceptedInsuranceCodes);
+
+      await settingsService.updateDoctorAdditionalInfo({
+        doctorId,
+        input: {
+          consultationFee: toNumberOrZero(consultationFee),
+          acceptedInsuranceCodes: nextAcceptedInsuranceCodes,
+          hospitals,
+          organizations,
+          awards,
+          certifications,
+          languages: (Array.isArray(languages) ? languages : []).map((l) => {
+            const labels = proficiencyLabels(l.proficiencyLevel);
+            return {
+              ...l,
+              languageName: String(l.languageName || '').trim(),
+              languageNameAr: String((l as any).languageNameAr || '').trim(),
+              languageNameFr: String((l as any).languageNameFr || '').trim(),
+              proficiencyLevel: labels.en,
+              proficiencyLevelAr: labels.ar,
+              proficiencyLevelFr: labels.fr,
+            } as any;
+          }),
+        },
+      });
+
+      setSuccess(t('settings.doctorInfo.success.informationUpdated'));
+      setTimeout(() => setSuccess(''), 3000);
+      setInsuranceModalOpen(false);
+    } catch (e: any) {
+      setInsuranceFormError(String(e?.message || t('chatbot.errorGeneric')));
+    } finally {
+      setInsuranceCreating(false);
+    }
+  }, [
+    acceptedInsuranceCodes,
+    awards,
+    certifications,
+    consultationFee,
+    doctorId,
+    hospitals,
+    insuranceFormCode,
+    insuranceFormCategory,
+    insuranceFormName,
+    insuranceFormNameAr,
+    insuranceFormNameFr,
+    isDoctor,
+    languages,
+    organizations,
+    proficiencyLabels,
+    t,
+  ]);
 
   const inferProficiencyCode = React.useCallback(
     (lvl: string | undefined, lvlAr: string | undefined, lvlFr: string | undefined): ProficiencyCode => {
@@ -164,6 +310,16 @@ export default function DoctorAdditionalInfoScreen() {
     },
     [isArabic, isFrench]
   );
+
+  const groupedProviders = React.useMemo(() => {
+    const entries = INSURANCE_CATEGORIES.map((category) => ({
+      category,
+      providers: providers
+        .filter((p) => normalizeInsuranceCategory(p.category) === category)
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
+    }));
+    return entries;
+  }, [providers]);
 
   const toggleInsuranceCode = React.useCallback((code: string) => {
     setAcceptedInsuranceCodes((prev) => {
@@ -408,35 +564,55 @@ export default function DoctorAdditionalInfoScreen() {
                             />
 
                             <Text className="mt-4 text-xs font-bold text-hc-muted">{t('settings.doctorInfo.sections.practice.fields.acceptedInsurances')}</Text>
+                            <Pressable className="mt-3 self-start rounded-xl bg-hc-primary px-4 py-2" onPress={openInsuranceProviderModal}>
+                              <Text className="text-sm font-bold text-white">{t('settings.doctorInfo.buttons.addInsuranceProvider', { defaultValue: 'Add insurance provider' })}</Text>
+                            </Pressable>
                             {providers.length === 0 ? (
-                              <Text className="mt-2 text-sm font-semibold text-hc-muted">
-                                {t('settings.doctorInfo.sections.practice.noProviders')}
-                              </Text>
+                              <View className="mt-2 rounded-xl border border-dashed border-hc-border bg-hc-bg px-4 py-4">
+                                <Text className="text-sm font-semibold text-hc-muted">
+                                  {t('settings.doctorInfo.sections.practice.noProviders', { defaultValue: 'No insurance providers are available yet.' })}
+                                </Text>
+                                <Text className="mt-1 text-xs font-semibold text-hc-muted">
+                                  {t('settings.doctorInfo.sections.practice.noProvidersHint', {
+                                    defaultValue: 'Create one with the button above, then select it here.',
+                                  })}
+                                </Text>
+                              </View>
                             ) : (
                               <View className="mt-2">
-                                {providers.map((p) => {
-                                  const checked = acceptedInsuranceCodes.includes(p.code);
+                                {groupedProviders.map((group) => {
+                                  if (group.providers.length === 0) return null;
                                   return (
-                                    <Pressable
-                                      key={p.code}
-                                      className={
-                                        checked
-                                          ? 'mt-2 flex-row items-center justify-between rounded-xl border border-hc-primary bg-hc-surface px-4 py-3'
-                                          : 'mt-2 flex-row items-center justify-between rounded-xl border border-hc-border bg-hc-bg px-4 py-3'
-                                      }
-                                      onPress={() => toggleInsuranceCode(p.code)}
-                                    >
-                                      <Text className="flex-1 font-semibold text-hc-text">{getProviderDisplayName(p)}</Text>
-                                      <View
-                                        className={
-                                          checked
-                                            ? 'h-6 w-6 items-center justify-center rounded-lg bg-hc-primary'
-                                            : 'h-6 w-6 items-center justify-center rounded-lg border border-hc-border bg-white'
-                                        }
-                                      >
-                                        {checked ? <FontAwesome name="check" size={14} color="#ffffff" /> : null}
-                                      </View>
-                                    </Pressable>
+                                    <View key={group.category} className="mt-4">
+                                      <Text className="text-xs font-extrabold uppercase tracking-wide text-hc-muted">
+                                        {categoryLabel(group.category, t)}
+                                      </Text>
+                                      {group.providers.map((p) => {
+                                        const checked = acceptedInsuranceCodes.includes(p.code);
+                                        return (
+                                          <Pressable
+                                            key={p.code}
+                                            className={
+                                              checked
+                                                ? 'mt-2 flex-row items-center justify-between rounded-xl border border-hc-primary bg-hc-surface px-4 py-3'
+                                                : 'mt-2 flex-row items-center justify-between rounded-xl border border-hc-border bg-hc-bg px-4 py-3'
+                                            }
+                                            onPress={() => toggleInsuranceCode(p.code)}
+                                          >
+                                            <Text className="flex-1 font-semibold text-hc-text">{getProviderDisplayName(p)}</Text>
+                                            <View
+                                              className={
+                                                checked
+                                                  ? 'h-6 w-6 items-center justify-center rounded-lg bg-hc-primary'
+                                                  : 'h-6 w-6 items-center justify-center rounded-lg border border-hc-border bg-white'
+                                              }
+                                            >
+                                              {checked ? <FontAwesome name="check" size={14} color="#ffffff" /> : null}
+                                            </View>
+                                          </Pressable>
+                                        );
+                                      })}
+                                    </View>
                                   );
                                 })}
                               </View>
@@ -827,6 +1003,116 @@ export default function DoctorAdditionalInfoScreen() {
                 }}
               >
                 <Text className="text-center font-bold text-white">{t('settings.doctorInfo.buttons.save')}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={insuranceModalOpen} transparent animationType="fade" onRequestClose={closeInsuranceProviderModal}>
+        <View className="flex-1 items-center justify-center bg-black/40 px-5">
+          <View className="w-full max-w-[520px] rounded-2xl bg-white p-5">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-base font-extrabold text-hc-text">
+                {t('settings.doctorInfo.buttons.addInsuranceProvider', { defaultValue: 'Add insurance provider' })}
+              </Text>
+              <Pressable className="h-9 w-9 items-center justify-center rounded-xl bg-hc-surface" onPress={closeInsuranceProviderModal} disabled={insuranceCreating}>
+                <FontAwesome name="close" size={16} color="#6B7280" />
+              </Pressable>
+            </View>
+
+            {insuranceFormError ? (
+              <View className="mt-4 rounded-2xl border border-hc-border bg-hc-errorBg px-4 py-3">
+                <Text className="font-semibold text-hc-error">{insuranceFormError}</Text>
+              </View>
+            ) : null}
+
+            <ScrollView className="mt-4" style={{ maxHeight: 420 }}>
+              <Text className="text-xs font-bold text-hc-muted">
+                {t('settings.doctorInfo.sections.practice.fields.insuranceProviderCategory', { defaultValue: 'Provider category' })}
+              </Text>
+              <View className="mt-2 flex-row flex-wrap gap-2">
+                {INSURANCE_CATEGORIES.map((category) => {
+                  const selected = insuranceFormCategory === category;
+                  return (
+                    <Pressable
+                      key={category}
+                      className={
+                        selected
+                          ? 'rounded-full border border-hc-primary bg-hc-primary px-4 py-2'
+                          : 'rounded-full border border-hc-border bg-white px-4 py-2'
+                      }
+                      onPress={() => setInsuranceFormCategory(category)}
+                    >
+                      <Text className={selected ? 'font-bold text-white' : 'font-bold text-hc-text'}>{categoryLabel(category, t)}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View className="mt-3">
+                <Text className="text-xs font-bold text-hc-muted">
+                  {t('settings.doctorInfo.sections.practice.fields.insuranceProviderName', { defaultValue: 'Provider name' })}
+                </Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-hc-bg px-4 py-3 text-base text-hc-text"
+                  value={insuranceFormName}
+                  onChangeText={(txt) => {
+                    setInsuranceFormName(txt);
+                    if (!insuranceFormCode.trim()) {
+                      setInsuranceFormCode(normalizeInsuranceProviderCode(txt));
+                    }
+                  }}
+                  placeholder={t('settings.doctorInfo.sections.practice.fields.insuranceProviderName', { defaultValue: 'Provider name' })}
+                />
+              </View>
+
+              <View className="mt-3">
+                <Text className="text-xs font-bold text-hc-muted">
+                  {t('settings.doctorInfo.sections.practice.fields.insuranceProviderCode', { defaultValue: 'Provider code' })}
+                </Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-hc-bg px-4 py-3 text-base text-hc-text"
+                  value={insuranceFormCode}
+                  onChangeText={(txt) => setInsuranceFormCode(normalizeInsuranceProviderCode(txt))}
+                  placeholder={t('settings.doctorInfo.sections.practice.fields.insuranceProviderCode', { defaultValue: 'Provider code' })}
+                  autoCapitalize="characters"
+                />
+              </View>
+
+              <View className="mt-3">
+                <Text className="text-xs font-bold text-hc-muted">
+                  {t('settings.doctorInfo.sections.practice.fields.insuranceProviderNameAr', { defaultValue: 'Provider name (Arabic)' })}
+                </Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-hc-bg px-4 py-3 text-base text-hc-text"
+                  value={insuranceFormNameAr}
+                  onChangeText={setInsuranceFormNameAr}
+                  placeholder={t('settings.doctorInfo.sections.practice.fields.insuranceProviderNameAr', { defaultValue: 'Provider name (Arabic)' })}
+                />
+              </View>
+
+              <View className="mt-3">
+                <Text className="text-xs font-bold text-hc-muted">
+                  {t('settings.doctorInfo.sections.practice.fields.insuranceProviderNameFr', { defaultValue: 'Provider name (French)' })}
+                </Text>
+                <TextInput
+                  className="mt-2 rounded-xl border border-hc-border bg-hc-bg px-4 py-3 text-base text-hc-text"
+                  value={insuranceFormNameFr}
+                  onChangeText={setInsuranceFormNameFr}
+                  placeholder={t('settings.doctorInfo.sections.practice.fields.insuranceProviderNameFr', { defaultValue: 'Provider name (French)' })}
+                />
+              </View>
+            </ScrollView>
+
+            <View className="mt-5 flex-row gap-3">
+              <Pressable className="flex-1 rounded-xl bg-hc-surface px-4 py-3" onPress={closeInsuranceProviderModal} disabled={insuranceCreating}>
+                <Text className="text-center font-bold text-hc-text">{t('settings.doctorInfo.buttons.cancel')}</Text>
+              </Pressable>
+              <Pressable className={insuranceCreating ? 'flex-1 rounded-xl bg-hc-surface px-4 py-3' : 'flex-1 rounded-xl bg-hc-primary px-4 py-3'} onPress={createInsuranceProvider} disabled={insuranceCreating}>
+                <Text className={insuranceCreating ? 'text-center font-bold text-hc-text' : 'text-center font-bold text-white'}>
+                  {insuranceCreating ? t('profile.saving') : t('settings.doctorInfo.buttons.save', { defaultValue: 'Save' })}
+                </Text>
               </Pressable>
             </View>
           </View>

@@ -55,6 +55,7 @@ type UserHealthProfile struct {
 	Allergies                    []string  `json:"allergies"`
 	ChronicConditions            []string  `json:"chronicConditions"`
 	CurrentMedications           []string  `json:"currentMedications"`
+	InsuranceCodes               []string  `json:"insuranceCodes"`
 	EmergencyContactName         *string   `json:"emergencyContactName"`
 	EmergencyContactPhone        *string   `json:"emergencyContactPhone"`
 	EmergencyContactRelationship *string   `json:"emergencyContactRelationship"`
@@ -94,6 +95,7 @@ type UpdateHealthProfileRequest struct {
 	Allergies                    *[]string `json:"allergies"`
 	ChronicConditions            *[]string `json:"chronicConditions"`
 	CurrentMedications           *[]string `json:"currentMedications"`
+	InsuranceCodes               *[]string `json:"insuranceCodes"`
 	EmergencyContactName         *string   `json:"emergencyContactName"`
 	EmergencyContactPhone        *string   `json:"emergencyContactPhone"`
 	EmergencyContactRelationship *string   `json:"emergencyContactRelationship"`

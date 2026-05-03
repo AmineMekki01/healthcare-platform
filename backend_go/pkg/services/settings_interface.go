@@ -13,5 +13,6 @@ type SettingsServiceInterface interface {
 	GetDoctorAdditionalInfo(doctorID string) (map[string]interface{}, error)
 	UpdateDoctorAdditionalInfo(doctorID string, data DoctorAdditionalInfoData) error
 	ListInsuranceProviders() ([]models.InsuranceProvider, error)
+	CreateInsuranceProvider(input InsuranceProviderInput) (*models.InsuranceProvider, error)
 	ListActiveInsuranceProviders() ([]models.InsuranceProvider, error)
 }

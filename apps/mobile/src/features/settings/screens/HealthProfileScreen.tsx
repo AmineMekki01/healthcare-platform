@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/shared/auth';
 import {
   CreateVaccinationInput,
+  InsuranceProvider,
   settingsService,
   UpdateHealthProfileInput,
   UpdateVaccinationInput,
@@ -42,6 +43,29 @@ const toNumberOrNull = (raw: string) => {
   return n;
 };
 
+const INSURANCE_CATEGORIES = ['amo', 'mutuelle', 'assurance'] as const;
+type InsuranceCategory = (typeof INSURANCE_CATEGORIES)[number];
+
+const normalizeInsuranceCategory = (raw: string): InsuranceCategory => {
+  const value = String(raw || '').trim().toLowerCase();
+  if (value === 'amo' || value === 'base' || value === 'assurance_maladie_obligatoire') return 'amo';
+  if (value === 'mutuelle' || value === 'mutuelles' || value === 'complementaire' || value === 'complementary') return 'mutuelle';
+  return 'assurance';
+};
+
+const categoryLabel = (category: string, t: (key: string, opts?: any) => string) => {
+  const normalized = normalizeInsuranceCategory(category);
+  switch (normalized) {
+    case 'amo':
+      return t('medical.healthProfile.insuranceCategories.amo', { defaultValue: 'AMO base' });
+    case 'mutuelle':
+      return t('medical.healthProfile.insuranceCategories.mutuelle', { defaultValue: 'Mutuelles' });
+    case 'assurance':
+    default:
+      return t('medical.healthProfile.insuranceCategories.assurance', { defaultValue: 'Assurances' });
+  }
+};
+
 export default function HealthProfileScreen() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -57,6 +81,7 @@ export default function HealthProfileScreen() {
 
   const [profile, setProfile] = useState<UserHealthProfile | null>(null);
   const [vaccinations, setVaccinations] = useState<UserVaccination[]>([]);
+  const [insuranceProviders, setInsuranceProviders] = useState<InsuranceProvider[]>([]);
   const [editMode, setEditMode] = useState(false);
 
   const [form, setForm] = useState({
@@ -66,6 +91,7 @@ export default function HealthProfileScreen() {
     allergies: [] as string[],
     chronicConditions: [] as string[],
     currentMedications: [] as string[],
+    insuranceCodes: [] as string[],
     emergencyContactName: '',
     emergencyContactPhone: '',
     emergencyContactRelationship: '',
@@ -117,12 +143,14 @@ export default function HealthProfileScreen() {
     setLoading(true);
     setError('');
     try {
-      const [hp, vax] = await Promise.all([
+      const [hp, vax, insuranceCatalog] = await Promise.all([
         settingsService.getHealthProfile({ userId, userType }),
         settingsService.getVaccinations({ userId, userType }),
+        settingsService.getInsuranceProviders(),
       ]);
       setProfile(hp);
       setVaccinations(vax);
+      setInsuranceProviders(Array.isArray(insuranceCatalog) ? (insuranceCatalog as InsuranceProvider[]) : []);
 
       setForm({
         bloodGroup: (hp.bloodGroup || '') as any,
@@ -131,6 +159,7 @@ export default function HealthProfileScreen() {
         allergies: Array.isArray(hp.allergies) ? hp.allergies : [],
         chronicConditions: Array.isArray(hp.chronicConditions) ? hp.chronicConditions : [],
         currentMedications: Array.isArray(hp.currentMedications) ? hp.currentMedications : [],
+        insuranceCodes: Array.isArray((hp as any).insuranceCodes) ? (hp as any).insuranceCodes : [],
         emergencyContactName: hp.emergencyContactName || '',
         emergencyContactPhone: hp.emergencyContactPhone || '',
         emergencyContactRelationship: hp.emergencyContactRelationship || '',
@@ -162,6 +191,24 @@ export default function HealthProfileScreen() {
     setForm((prev) => ({ ...prev, [field]: prev[field].filter((_, i) => i !== idx) }));
   }, []);
 
+  const groupedInsuranceProviders = useMemo(() => {
+    return INSURANCE_CATEGORIES.map((category) => ({
+      category,
+      providers: insuranceProviders
+        .filter((p) => normalizeInsuranceCategory(p.category) === category)
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
+    }));
+  }, [insuranceProviders]);
+
+  const toggleInsuranceCode = useCallback((code: string) => {
+    setForm((prev) => {
+      const next = new Set(prev.insuranceCodes);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return { ...prev, insuranceCodes: Array.from(next) };
+    });
+  }, []);
+
   const handleSaveProfile = useCallback(async () => {
     if (!userId) return;
     setSaving(true);
@@ -175,6 +222,7 @@ export default function HealthProfileScreen() {
       allergies: form.allergies.length > 0 ? form.allergies : null,
       chronicConditions: form.chronicConditions.length > 0 ? form.chronicConditions : null,
       currentMedications: form.currentMedications.length > 0 ? form.currentMedications : null,
+      insuranceCodes: form.insuranceCodes.length > 0 ? form.insuranceCodes : null,
       emergencyContactName: form.emergencyContactName ? form.emergencyContactName : null,
       emergencyContactPhone: form.emergencyContactPhone ? form.emergencyContactPhone : null,
       emergencyContactRelationship: form.emergencyContactRelationship ? form.emergencyContactRelationship : null,
@@ -397,6 +445,86 @@ export default function HealthProfileScreen() {
                   </Text>
                 </View>
 
+                </View>
+              </View>
+
+              <View className="mt-5 overflow-hidden rounded-2xl border border-hc-border bg-white">
+                <View className="bg-hc-surface px-4 py-3">
+                  <Text className="text-base font-extrabold text-hc-text">{t('medical.healthProfile.insuranceCoverage', { defaultValue: 'Insurance coverage' })}</Text>
+                </View>
+
+                <View className="p-4">
+                  {insuranceProviders.length === 0 ? (
+                    <Text className="text-sm font-semibold text-hc-muted">
+                      {t('medical.healthProfile.noInsuranceProviders', { defaultValue: 'No insurance providers are configured yet.' })}
+                    </Text>
+                  ) : (
+                    <>
+                      {editMode ? (
+                        <Text className="text-xs font-semibold text-hc-muted">
+                          {t('medical.healthProfile.insuranceHint', {
+                            defaultValue: 'Select the AMO, mutuelle, and/or assurance providers you currently have.',
+                          })}
+                        </Text>
+                      ) : null}
+
+                      {groupedInsuranceProviders.map((group) => {
+                        if (group.providers.length === 0) return null;
+                        return (
+                          <View key={group.category} className="mt-4">
+                            <Text className="text-xs font-extrabold uppercase tracking-wide text-hc-muted">
+                              {categoryLabel(group.category, t)}
+                            </Text>
+                            {editMode ? (
+                              <View className="mt-2">
+                                {group.providers.map((provider) => {
+                                  const selected = form.insuranceCodes.includes(provider.code);
+                                  return (
+                                    <Pressable
+                                      key={provider.code}
+                                      className={
+                                        selected
+                                          ? 'mt-2 flex-row items-center justify-between rounded-xl border border-hc-primary bg-hc-surface px-4 py-3'
+                                          : 'mt-2 flex-row items-center justify-between rounded-xl border border-hc-border bg-hc-bg px-4 py-3'
+                                      }
+                                      onPress={() => toggleInsuranceCode(provider.code)}
+                                    >
+                                      <Text className="flex-1 font-semibold text-hc-text">{String(provider.name || provider.code)}</Text>
+                                      <View
+                                        className={
+                                          selected
+                                            ? 'h-6 w-6 items-center justify-center rounded-lg bg-hc-primary'
+                                            : 'h-6 w-6 items-center justify-center rounded-lg border border-hc-border bg-white'
+                                        }
+                                      >
+                                        {selected ? <FontAwesome name="check" size={14} color="#ffffff" /> : null}
+                                      </View>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+                            ) : (
+                              <View className="mt-2 flex-row flex-wrap gap-2">
+                                {group.providers
+                                  .filter((provider) => form.insuranceCodes.includes(provider.code))
+                                  .map((provider) => (
+                                    <View key={provider.code} className="rounded-full bg-hc-surface px-4 py-2">
+                                      <Text className="text-xs font-extrabold text-hc-text">{String(provider.name || provider.code)}</Text>
+                                    </View>
+                                  ))}
+                              </View>
+                            )}
+                          </View>
+                        );
+                      })}
+
+                      {!editMode && form.insuranceCodes.length === 0 ? (
+                        <Text className="mt-3 text-sm font-semibold text-hc-muted">
+                          {t('medical.healthProfile.noInsuranceSelected', { defaultValue: 'No insurance coverage has been selected yet.' })}
+                        </Text>
+                      ) : null}
+                    </>
+                  )}
                 </View>
               </View>
 

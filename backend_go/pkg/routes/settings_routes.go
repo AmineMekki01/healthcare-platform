@@ -14,6 +14,7 @@ func SetupSettingsRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *config.
 	settingsHandler := handlers.NewSettingsHandler(settingsService)
 
 	router.GET("/insurance-providers", settingsHandler.ListInsuranceProviders)
+	router.POST("/insurance-providers", settingsHandler.CreateInsuranceProvider)
 
 	router.GET("/user/:userId", settingsHandler.GetUserByID)
 	router.PUT("/user/:userId", settingsHandler.UpdateUserInfo)

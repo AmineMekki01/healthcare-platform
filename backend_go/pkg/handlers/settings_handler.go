@@ -178,3 +178,26 @@ func (h *SettingsHandler) ListInsuranceProviders(c *gin.Context) {
 
 	c.JSON(http.StatusOK, providers)
 }
+
+func (h *SettingsHandler) CreateInsuranceProvider(c *gin.Context) {
+	authUserType, _ := c.Get("userType")
+	if authUserType != "doctor" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access forbidden"})
+		return
+	}
+
+	var input services.InsuranceProviderInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		log.Println("Invalid insurance provider input:", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
+		return
+	}
+
+	provider, err := h.settingsService.CreateInsuranceProvider(input)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, provider)
+}

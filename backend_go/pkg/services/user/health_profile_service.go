@@ -26,7 +26,7 @@ func (s *HealthProfileService) GetHealthProfile(userID uuid.UUID, userType strin
 	query := `
 		SELECT 
 			profile_id, user_id, user_type, blood_group, height_cm, weight_kg,
-			allergies, chronic_conditions, current_medications,
+			allergies, chronic_conditions, current_medications, insurance_codes,
 			emergency_contact_name, emergency_contact_phone, emergency_contact_relationship,
 			smoking_status, alcohol_consumption, exercise_frequency,
 			dietary_restrictions, family_history, notes,
@@ -46,6 +46,7 @@ func (s *HealthProfileService) GetHealthProfile(userID uuid.UUID, userType strin
 		pq.Array(&profile.Allergies),
 		pq.Array(&profile.ChronicConditions),
 		pq.Array(&profile.CurrentMedications),
+		pq.Array(&profile.InsuranceCodes),
 		&profile.EmergencyContactName,
 		&profile.EmergencyContactPhone,
 		&profile.EmergencyContactRelationship,
@@ -72,10 +73,10 @@ func (s *HealthProfileService) GetHealthProfile(userID uuid.UUID, userType strin
 
 func (s *HealthProfileService) createEmptyProfile(userID uuid.UUID, userType string) (*models.UserHealthProfile, error) {
 	query := `
-		INSERT INTO user_health_profile (user_id, user_type, allergies, chronic_conditions, current_medications, dietary_restrictions)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO user_health_profile (user_id, user_type, allergies, chronic_conditions, current_medications, insurance_codes, dietary_restrictions)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING profile_id, user_id, user_type, blood_group, height_cm, weight_kg,
-			allergies, chronic_conditions, current_medications,
+			allergies, chronic_conditions, current_medications, insurance_codes,
 			emergency_contact_name, emergency_contact_phone, emergency_contact_relationship,
 			smoking_status, alcohol_consumption, exercise_frequency,
 			dietary_restrictions, family_history, notes,
@@ -92,6 +93,7 @@ func (s *HealthProfileService) createEmptyProfile(userID uuid.UUID, userType str
 		pq.Array(emptyArray),
 		pq.Array(emptyArray),
 		pq.Array(emptyArray),
+		pq.Array(emptyArray),
 	).Scan(
 		&profile.ProfileID,
 		&profile.UserID,
@@ -102,6 +104,7 @@ func (s *HealthProfileService) createEmptyProfile(userID uuid.UUID, userType str
 		pq.Array(&profile.Allergies),
 		pq.Array(&profile.ChronicConditions),
 		pq.Array(&profile.CurrentMedications),
+		pq.Array(&profile.InsuranceCodes),
 		&profile.EmergencyContactName,
 		&profile.EmergencyContactPhone,
 		&profile.EmergencyContactRelationship,
@@ -137,19 +140,20 @@ func (s *HealthProfileService) UpdateHealthProfile(userID uuid.UUID, userType st
 			allergies = COALESCE($6, allergies),
 			chronic_conditions = COALESCE($7, chronic_conditions),
 			current_medications = COALESCE($8, current_medications),
-			emergency_contact_name = COALESCE($9, emergency_contact_name),
-			emergency_contact_phone = COALESCE($10, emergency_contact_phone),
-			emergency_contact_relationship = COALESCE($11, emergency_contact_relationship),
-			smoking_status = COALESCE($12, smoking_status),
-			alcohol_consumption = COALESCE($13, alcohol_consumption),
-			exercise_frequency = COALESCE($14, exercise_frequency),
-			dietary_restrictions = COALESCE($15, dietary_restrictions),
-			family_history = COALESCE($16, family_history),
-			notes = COALESCE($17, notes),
+			insurance_codes = COALESCE($9, insurance_codes),
+			emergency_contact_name = COALESCE($10, emergency_contact_name),
+			emergency_contact_phone = COALESCE($11, emergency_contact_phone),
+			emergency_contact_relationship = COALESCE($12, emergency_contact_relationship),
+			smoking_status = COALESCE($13, smoking_status),
+			alcohol_consumption = COALESCE($14, alcohol_consumption),
+			exercise_frequency = COALESCE($15, exercise_frequency),
+			dietary_restrictions = COALESCE($16, dietary_restrictions),
+			family_history = COALESCE($17, family_history),
+			notes = COALESCE($18, notes),
 			updated_at = NOW()
 		WHERE user_id = $1 AND user_type = $2
 		RETURNING profile_id, user_id, user_type, blood_group, height_cm, weight_kg,
-			allergies, chronic_conditions, current_medications,
+			allergies, chronic_conditions, current_medications, insurance_codes,
 			emergency_contact_name, emergency_contact_phone, emergency_contact_relationship,
 			smoking_status, alcohol_consumption, exercise_frequency,
 			dietary_restrictions, family_history, notes,
@@ -158,7 +162,7 @@ func (s *HealthProfileService) UpdateHealthProfile(userID uuid.UUID, userType st
 
 	var profile models.UserHealthProfile
 
-	var allergies, chronicConditions, currentMedications, dietaryRestrictions interface{}
+	var allergies, chronicConditions, currentMedications, insuranceCodes, dietaryRestrictions interface{}
 	if req.Allergies != nil {
 		allergies = pq.Array(*req.Allergies)
 	}
@@ -167,6 +171,9 @@ func (s *HealthProfileService) UpdateHealthProfile(userID uuid.UUID, userType st
 	}
 	if req.CurrentMedications != nil {
 		currentMedications = pq.Array(*req.CurrentMedications)
+	}
+	if req.InsuranceCodes != nil {
+		insuranceCodes = pq.Array(*req.InsuranceCodes)
 	}
 	if req.DietaryRestrictions != nil {
 		dietaryRestrictions = pq.Array(*req.DietaryRestrictions)
@@ -181,6 +188,7 @@ func (s *HealthProfileService) UpdateHealthProfile(userID uuid.UUID, userType st
 		allergies,
 		chronicConditions,
 		currentMedications,
+		insuranceCodes,
 		req.EmergencyContactName,
 		req.EmergencyContactPhone,
 		req.EmergencyContactRelationship,
@@ -200,6 +208,7 @@ func (s *HealthProfileService) UpdateHealthProfile(userID uuid.UUID, userType st
 		pq.Array(&profile.Allergies),
 		pq.Array(&profile.ChronicConditions),
 		pq.Array(&profile.CurrentMedications),
+		pq.Array(&profile.InsuranceCodes),
 		&profile.EmergencyContactName,
 		&profile.EmergencyContactPhone,
 		&profile.EmergencyContactRelationship,

@@ -323,6 +323,35 @@ export default function DoctorProfileScreen() {
     return String(p.name || p.code || '').trim();
   };
 
+  const normalizeInsuranceCategory = (raw: string) => {
+    const value = String(raw || '').trim().toLowerCase();
+    if (value === 'amo' || value === 'base' || value === 'assurance_maladie_obligatoire') return 'amo';
+    if (value === 'mutuelle' || value === 'mutuelles' || value === 'complementaire' || value === 'complementary') return 'mutuelle';
+    return 'assurance';
+  };
+
+  const categoryLabel = (category: string) => {
+    switch (normalizeInsuranceCategory(category)) {
+      case 'amo':
+        return t('search.doctorProfile.insuranceCategories.amo', { defaultValue: 'AMO base' });
+      case 'mutuelle':
+        return t('search.doctorProfile.insuranceCategories.mutuelle', { defaultValue: 'Mutuelles' });
+      case 'assurance':
+      default:
+        return t('search.doctorProfile.insuranceCategories.assurance', { defaultValue: 'Assurances' });
+    }
+  };
+
+  const groupedAcceptedInsurances = React.useMemo(() => {
+    const categories = ['amo', 'mutuelle', 'assurance'] as const;
+    return categories.map((category) => ({
+      category,
+      providers: acceptedInsurances
+        .filter((p) => normalizeInsuranceCategory(String((p as any)?.category || 'assurance')) === category)
+        .sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || ''))),
+    }));
+  }, [acceptedInsurances]);
+
   const canFollow = Boolean(
     (currentUserType === 'patient' || currentUserType === 'doctor' || currentUserType === 'receptionist') &&
       currentUserId &&
@@ -901,23 +930,44 @@ export default function DoctorProfileScreen() {
                 )}
               </SectionCard>
 
-              {acceptedInsurances.length > 0 ? (
-                <SectionCard title={t('search.doctorProfile.sections.insurance', { defaultValue: 'Insurance' })} icon="shield">
-                  <View className="flex-row flex-wrap gap-2">
-                    {acceptedInsurances.map((p, idx) => {
-                      const label =
-                        providerDisplayName(p) ||
-                        String(p?.code || '').trim() ||
-                        t('search.doctorProfile.insurance.providerFallback', { defaultValue: 'Provider {{n}}', n: idx + 1 });
+              <SectionCard title={t('search.doctorProfile.sections.insurance', { defaultValue: 'Accepted insurance providers' })} icon="shield">
+                {acceptedInsurances.length > 0 ? (
+                  <>
+                    <Text className="mb-3 text-xs font-semibold text-hc-muted">
+                      {t('search.doctorProfile.insurance.helper', {
+                        defaultValue: 'These are the insurance providers accepted by this doctor.',
+                      })}
+                    </Text>
+                    {groupedAcceptedInsurances.map((group) => {
+                      if (group.providers.length === 0) return null;
                       return (
-                        <View key={String(p?.code || idx)} className="rounded-full bg-hc-surface px-4 py-2">
-                          <Text className="text-xs font-extrabold text-hc-text">{label}</Text>
+                        <View key={group.category} className="mt-2">
+                          <Text className="text-xs font-extrabold uppercase tracking-wide text-hc-muted">{categoryLabel(group.category)}</Text>
+                          <View className="mt-2 flex-row flex-wrap gap-2">
+                            {group.providers.map((p, idx) => {
+                              const label =
+                                providerDisplayName(p) ||
+                                String(p?.code || '').trim() ||
+                                t('search.doctorProfile.insurance.providerFallback', { defaultValue: 'Provider {{n}}', n: idx + 1 });
+                              return (
+                                <View key={String(p?.code || idx)} className="rounded-full bg-hc-surface px-4 py-2">
+                                  <Text className="text-xs font-extrabold text-hc-text">{label}</Text>
+                                </View>
+                              );
+                            })}
+                          </View>
                         </View>
                       );
                     })}
-                  </View>
-                </SectionCard>
-              ) : null}
+                  </>
+                ) : (
+                  <Text className="text-sm font-semibold text-hc-muted">
+                    {t('search.doctorProfile.insurance.empty', {
+                      defaultValue: 'This doctor has not added accepted insurance providers yet.',
+                    })}
+                  </Text>
+                )}
+              </SectionCard>
 
               {languages.length > 0 ? (
                 <SectionCard title={t('search.doctorProfile.sections.languages', { defaultValue: 'Languages' })} icon="language">
