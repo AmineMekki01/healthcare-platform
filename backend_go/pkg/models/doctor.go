@@ -68,6 +68,7 @@ type InsuranceProvider struct {
 	Name       string    `json:"name"`
 	NameAr     string    `json:"nameAr"`
 	NameFr     string    `json:"nameFr"`
+	Category   string    `json:"category"`
 }
 
 type LoginRequest struct {

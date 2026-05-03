@@ -11,6 +11,7 @@ export type {
   DoctorOrganization,
   FollowedDoctor,
   InsuranceProvider,
+  CreateInsuranceProviderInput,
   UpdateCalendarEventInput,
   UpdateHealthProfileInput,
   UpdateVaccinationInput,

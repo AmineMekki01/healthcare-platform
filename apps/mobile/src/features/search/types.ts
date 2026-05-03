@@ -4,6 +4,7 @@ export type InsuranceProvider = {
   name: string;
   nameAr: string;
   nameFr: string;
+  category: 'amo' | 'mutuelle' | 'assurance' | string;
 };
 
 export type UserLocation = {

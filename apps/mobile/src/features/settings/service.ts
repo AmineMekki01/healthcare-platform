@@ -21,6 +21,7 @@ export type UserHealthProfile = {
   allergies: string[];
   chronicConditions: string[];
   currentMedications: string[];
+  insuranceCodes?: string[];
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
   emergencyContactRelationship: string | null;
@@ -41,6 +42,7 @@ export type UpdateHealthProfileInput = {
   allergies?: string[] | null;
   chronicConditions?: string[] | null;
   currentMedications?: string[] | null;
+  insuranceCodes?: string[] | null;
   emergencyContactName?: string | null;
   emergencyContactPhone?: string | null;
   emergencyContactRelationship?: string | null;
@@ -106,6 +108,15 @@ export type InsuranceProvider = {
   name: string;
   nameAr: string;
   nameFr: string;
+  category: 'amo' | 'mutuelle' | 'assurance' | string;
+};
+
+export type CreateInsuranceProviderInput = {
+  code: string;
+  name: string;
+  nameAr?: string;
+  nameFr?: string;
+  category?: 'amo' | 'mutuelle' | 'assurance' | string;
 };
 
 export type DoctorHospital = {
@@ -326,6 +337,13 @@ export const settingsService = {
   async getInsuranceProviders(): Promise<InsuranceProvider[]> {
     const data = (await apiFetchAuth('/api/v1/insurance-providers')) as any;
     return (Array.isArray(data) ? data : []) as InsuranceProvider[];
+  },
+
+  async createInsuranceProvider(input: CreateInsuranceProviderInput): Promise<InsuranceProvider> {
+    return (await apiFetchAuth('/api/v1/insurance-providers', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })) as any;
   },
 
   async getDoctorAdditionalInfo(doctorId: string): Promise<DoctorAdditionalInfo> {

@@ -56,6 +56,10 @@ func Initialize(cfg *config.Config) (*pgxpool.Pool, error) {
 			conn.Close()
 			return nil, fmt.Errorf("failed to create tables: %v", err)
 		}
+		if err := seedMoroccoInsuranceProviders(conn); err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("failed to seed Morocco insurance providers: %v", err)
+		}
 	}
 
 	log.Println("Database initialized successfully")
@@ -209,6 +213,7 @@ func createTables(conn *pgxpool.Pool) error {
 			name TEXT NOT NULL,
 			name_ar TEXT,
 			name_fr TEXT,
+			category VARCHAR(30) NOT NULL DEFAULT 'assurance',
 			is_active BOOLEAN NOT NULL DEFAULT TRUE,
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
@@ -730,6 +735,7 @@ func createTables(conn *pgxpool.Pool) error {
 			allergies TEXT[],
 			chronic_conditions TEXT[],
 			current_medications TEXT[],
+			insurance_codes TEXT[] NOT NULL DEFAULT '{}'::TEXT[],
 			emergency_contact_name VARCHAR(255),
 			emergency_contact_phone VARCHAR(50),
 			emergency_contact_relationship VARCHAR(100),
@@ -801,6 +807,53 @@ func createTables(conn *pgxpool.Pool) error {
 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("failed to commit schema transaction: %v", err)
+	}
+
+	return nil
+}
+
+func seedMoroccoInsuranceProviders(conn *pgxpool.Pool) error {
+	type seedProvider struct {
+		code     string
+		name     string
+		nameAr   string
+		nameFr   string
+		category string
+	}
+
+	providers := []seedProvider{
+		{code: "CNSS", name: "CNSS", nameAr: "الصندوق الوطني للضمان الاجتماعي", nameFr: "Caisse Nationale de Sécurité Sociale", category: "amo"},
+		{code: "CNOPS", name: "CNOPS", nameAr: "الصندوق الوطني لمنظمات الاحتياط الاجتماعي", nameFr: "Caisse Nationale des Organismes de Prévoyance Sociale", category: "amo"},
+		{code: "MGPAP", name: "MGPAP", nameAr: "التعاضدية العامة لموظفي الإدارات العمومية", nameFr: "Mutuelle Générale du Personnel des Administrations Publiques", category: "mutuelle"},
+		{code: "CMIM", name: "CMIM", nameAr: "الصندوق التعاضدي المهني المغربي", nameFr: "Caisse Mutualiste Inter-Professionnelle Marocaine", category: "mutuelle"},
+		{code: "FORCES_AUXILIAIRES_MUTUELLE", name: "Mutuelle des Forces Auxiliaires", nameAr: "تعاضدية القوات المساعدة", nameFr: "Mutuelle des Forces Auxiliaires", category: "mutuelle"},
+		{code: "CHEMINOTS_MUTUELLE", name: "Mutuelle de Prévoyance Sociale des Cheminots", nameAr: "تعاضدية الاحتياط الاجتماعي لعمال السكك الحديدية", nameFr: "Mutuelle de Prévoyance Sociale des Cheminots", category: "mutuelle"},
+		{code: "MCMA", name: "MCMA", nameAr: "التعاضدية المركزية المغربية للتأمين", nameFr: "Mutuelle Centrale Marocaine d'Assurance", category: "mutuelle"},
+		{code: "MAMDA", name: "MAMDA", nameAr: "التعاضدية الفلاحية المغربية للتأمين", nameFr: "Mutuelle Agricole Marocaine d'Assurance", category: "mutuelle"},
+		{code: "WAFA_ASSURANCE", name: "Wafa Assurance", nameAr: "وفا للتأمين", nameFr: "Wafa Assurance", category: "assurance"},
+		{code: "SANLAM_MAROC", name: "Sanlam Maroc", nameAr: "سانلام المغرب", nameFr: "Sanlam Maroc", category: "assurance"},
+		{code: "ATLANTASANAD_ASSURANCE", name: "AtlantaSanad Assurance", nameAr: "أطلنطا سند للتأمين", nameFr: "AtlantaSanad Assurance", category: "assurance"},
+		{code: "ALLIANZ_MAROC", name: "Allianz Maroc", nameAr: "أليانز المغرب", nameFr: "Allianz Maroc", category: "assurance"},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	for _, p := range providers {
+		_, err := conn.Exec(ctx, `
+			INSERT INTO insurance_providers (code, name, name_ar, name_fr, category, is_active, updated_at)
+			VALUES ($1, $2, $3, $4, $5, true, NOW())
+			ON CONFLICT (code) DO UPDATE SET
+				name = EXCLUDED.name,
+				name_ar = EXCLUDED.name_ar,
+				name_fr = EXCLUDED.name_fr,
+				category = EXCLUDED.category,
+				is_active = true,
+				updated_at = NOW()
+		`, p.code, p.name, p.nameAr, p.nameFr, p.category)
+		if err != nil {
+			return fmt.Errorf("failed to seed insurance provider %s: %v", p.code, err)
+		}
 	}
 
 	return nil
