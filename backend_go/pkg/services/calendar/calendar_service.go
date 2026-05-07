@@ -574,6 +574,7 @@ func (s *CalendarService) FindAvailableSlots(doctorID uuid.UUID, startDate, endD
 	if err != nil {
 		loc = time.Local
 	}
+	now := time.Now().In(loc)
 
 	rangeStart := time.Date(startDate.Year(), startDate.Month(), startDate.Day(), 0, 0, 0, 0, loc)
 	rangeEnd := time.Date(endDate.Year(), endDate.Month(), endDate.Day(), 23, 59, 59, 0, loc)
@@ -596,6 +597,10 @@ func (s *CalendarService) FindAvailableSlots(doctorID uuid.UUID, startDate, endD
 	for rows.Next() {
 		var slotStart, slotEnd time.Time
 		if err := rows.Scan(&slotStart, &slotEnd); err != nil {
+			continue
+		}
+
+		if !slotStart.After(now) {
 			continue
 		}
 

@@ -122,7 +122,7 @@ function ScrollableTabBar(props: any) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('profile.title', { defaultValue: 'Profile' })}
-          onPress={() => router.push('/profile')}
+          onPress={() => router.push('/(tabs)/profile')}
           style={{
             flexDirection: 'row',
             alignItems: 'center',

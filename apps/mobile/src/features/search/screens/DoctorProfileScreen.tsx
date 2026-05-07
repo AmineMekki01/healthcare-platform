@@ -15,6 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { appointmentsService } from '@/features/appointments';
@@ -206,6 +207,7 @@ export default function DoctorProfileScreen() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string>('');
@@ -656,6 +658,8 @@ export default function DoctorProfileScreen() {
 
   const isWeb = Platform.OS === 'web';
   const isNarrow = !isWeb && width < 360;
+  const todayBookingDate = formatDateOnlyLocal(new Date());
+  const canGoToPreviousBookingDay = bookingDate > todayBookingDate;
 
   const containerClass = isWeb ? 'mx-auto w-full max-w-[860px] px-5 pt-10' : 'px-5 pt-10';
   const actionPadClass = isWeb ? 'px-4 py-3' : 'px-4 py-4';
@@ -1079,9 +1083,15 @@ export default function DoctorProfileScreen() {
           ) : null}
 
           <Modal visible={bookingOpen} transparent animationType="fade" onRequestClose={closeBooking}>
-            <View className="flex-1 items-center justify-center bg-black/40 px-4 py-10">
-              <View className={isWeb ? 'w-full max-w-[640px] overflow-hidden rounded-3xl bg-white' : 'w-full overflow-hidden rounded-3xl bg-white'}>
-                <View className="flex-row items-center justify-between border-b border-hc-border bg-hc-surface px-4 py-4">
+            <View
+              className="h-full bg-black/40 px-4"
+              style={{ paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 12) }}
+            >
+              <View className={isWeb ? 'w-full max-h-[1040px] max-w-[1040px] m-auto h-full overflow-hidden rounded-3xl bg-white' : 'w-full max-h-[100%] flex-1 overflow-hidden rounded-3xl bg-white'}>
+                <View
+                  className="flex-row items-center justify-between border-b border-hc-border bg-hc-surface px-4 py-4"
+                  style={{ paddingTop: 16 }}
+                >
                   <View>
                     <Text className="text-base font-extrabold text-hc-text">{t('search.doctorProfile.bookingModal.title', { defaultValue: 'Select a time' })}</Text>
                     <Text className="mt-1 text-xs font-semibold text-hc-muted">{t('search.doctorProfile.bookingModal.subtitle', { defaultValue: 'Choose an available slot' })}</Text>
@@ -1091,9 +1101,18 @@ export default function DoctorProfileScreen() {
                   </Pressable>
                 </View>
 
-                <View className="px-4 py-4">
+                <ScrollView
+                  className="flex-1"
+                  contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16 }}
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
                   <View className="flex-row items-center justify-between rounded-2xl border border-hc-border bg-white px-3 py-3">
-                    <Pressable className="h-10 w-10 items-center justify-center rounded-2xl bg-hc-surface" onPress={pickPrevDay}>
+                    <Pressable
+                      className={canGoToPreviousBookingDay ? 'h-10 w-10 items-center justify-center rounded-2xl bg-hc-surface' : 'h-10 w-10 items-center justify-center rounded-2xl bg-hc-surface opacity-40'}
+                      onPress={pickPrevDay}
+                      disabled={!canGoToPreviousBookingDay}
+                    >
                       <FontAwesome name="chevron-left" size={14} color="#312E81" />
                     </Pressable>
                     <View className="items-center">
@@ -1278,38 +1297,43 @@ export default function DoctorProfileScreen() {
                           })}
                         </View>
                       </ScrollView>
-
-                      <Pressable
-                        className={
-                          booking ||
-                          !selectedSlot ||
-                          !String(bookingTitle || '').trim() ||
-                          (bookingFor === 'other' && !String(selectedPatient?.userId || '').trim())
-                            ? 'mt-4 rounded-2xl bg-hc-muted px-4 py-4'
-                            : 'mt-4 rounded-2xl bg-hc-primary px-4 py-4'
-                        }
-                        onPress={confirmBooking}
-                        disabled={
-                          booking ||
-                          !selectedSlot ||
-                          !String(bookingTitle || '').trim() ||
-                          (bookingFor === 'other' && !String(selectedPatient?.userId || '').trim())
-                        }
-                      >
-                        <Text className="text-center text-sm font-extrabold text-white">
-                          {booking
-                            ? t('search.doctorProfile.booking.booking', { defaultValue: 'Booking…' })
-                            : t('search.doctorProfile.bookingModal.confirm', { defaultValue: 'Confirm booking' })}
-                        </Text>
-                      </Pressable>
                     </>
                   )}
+                </ScrollView>
 
-                  <Text className="mt-4 text-xs font-semibold text-hc-muted">{t('search.doctorProfile.bookingModal.disclaimer', { defaultValue: 'Appointments are subject to confirmation.' })}</Text>
+                <View className="border-t border-hc-border bg-white px-4 py-4">
+                  <Pressable
+                    className={
+                      booking ||
+                      !selectedSlot ||
+                      !String(bookingTitle || '').trim() ||
+                      (bookingFor === 'other' && !String(selectedPatient?.userId || '').trim())
+                        ? 'rounded-2xl bg-hc-muted px-4 py-4'
+                        : 'rounded-2xl bg-hc-primary px-4 py-4'
+                    }
+                    onPress={confirmBooking}
+                    disabled={
+                      booking ||
+                      !selectedSlot ||
+                      !String(bookingTitle || '').trim() ||
+                      (bookingFor === 'other' && !String(selectedPatient?.userId || '').trim())
+                    }
+                  >
+                    <Text className="text-center text-sm font-extrabold text-white">
+                      {booking
+                        ? t('search.doctorProfile.booking.booking', { defaultValue: 'Booking…' })
+                        : t('search.doctorProfile.bookingModal.confirm', { defaultValue: 'Confirm booking' })}
+                    </Text>
+                  </Pressable>
+
+                  <Text className="mt-4 text-xs font-semibold text-hc-muted">
+                    {t('search.doctorProfile.bookingModal.disclaimer', { defaultValue: 'Appointments are subject to confirmation.' })}
+                  </Text>
                 </View>
               </View>
             </View>
           </Modal>
+
         </View>
       </ScrollView>
     </View>

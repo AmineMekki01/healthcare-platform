@@ -63,7 +63,7 @@ export default function DoctorCard({ doctor }: { doctor: Doctor }) {
   const goToProfile = () => {
     if (!doctorIdFinal) return;
     router.push({
-      pathname: '/doctor-profile/[doctorId]',
+      pathname: '/(tabs)/doctor-profile/[doctorId]',
       params: { doctorId: String(doctorIdFinal) },
     });
   };
