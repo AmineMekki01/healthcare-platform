@@ -286,7 +286,7 @@ export default function TabLayout() {
           </View>
 
           <Pressable
-            onPress={() => onNavigate('/profile')}
+            onPress={() => onNavigate('/(tabs)/profile')}
             onHoverIn={() => setHoveredKey('profile-chip')}
             onHoverOut={() => setHoveredKey(null)}
             style={({ hovered }) => ({
