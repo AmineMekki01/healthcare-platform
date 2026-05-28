@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import * as Location from 'expo-location';
 import { apiFetch, apiFetchAuth } from '@/lib/apiClient';
 
 import { i18n } from '@/lib/i18n';
@@ -163,6 +165,11 @@ class SearchService {
     const specialtyCode = doctor?.specialtyCode || doctor?.specialty_code || doctor?.SpecialtyCode || '';
     const specialty = doctor?.specialty || doctor?.Specialty || specialtyCode || '';
 
+    const latitudeRaw = doctor?.latitude ?? doctor?.Latitude ?? doctor?.lat ?? doctor?.Lat ?? null;
+    const longitudeRaw = doctor?.longitude ?? doctor?.Longitude ?? doctor?.lng ?? doctor?.Lng ?? null;
+    const latitude = latitudeRaw === null || latitudeRaw === undefined || latitudeRaw === '' ? null : Number(latitudeRaw);
+    const longitude = longitudeRaw === null || longitudeRaw === undefined || longitudeRaw === '' ? null : Number(longitudeRaw);
+
     const ratingScore = doctor?.ratingScore ?? doctor?.RatingScore ?? null;
     const rating = typeof ratingScore === 'number' ? ratingScore : Number(ratingScore || 0);
 
@@ -190,6 +197,8 @@ class SearchService {
       location: doctor?.location || doctor?.Location || '',
       locationAr: doctor?.locationAr || doctor?.LocationAr || doctor?.location_ar || '',
       locationFr: doctor?.locationFr || doctor?.LocationFr || doctor?.location_fr || '',
+      latitude: Number.isFinite(latitude as number) ? (latitude as number) : null,
+      longitude: Number.isFinite(longitude as number) ? (longitude as number) : null,
 
       profilePictureUrl: doctor?.profilePictureUrl || doctor?.ProfilePictureUrl || doctor?.profile_photo_url || '',
       profilePicture: doctor?.profilePicture || doctor?.imageUrl || '',
@@ -385,30 +394,48 @@ class SearchService {
   }
 
   async getUserLocation(): Promise<UserLocation> {
-    const geo = (globalThis as any)?.navigator?.geolocation;
-    if (!geo?.getCurrentPosition) {
-      throw new Error('Geolocation is not supported');
+    if (Platform.OS === 'web') {
+      const geo = (globalThis as any)?.navigator?.geolocation;
+      if (!geo?.getCurrentPosition) {
+        throw new Error('Geolocation is not supported');
+      }
+
+      return await new Promise((resolve, reject) => {
+        geo.getCurrentPosition(
+          (position: any) => {
+            resolve({
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              accuracy: position.coords.accuracy,
+            });
+          },
+          (error: any) => {
+            reject(new Error(error?.message || 'Unable to get your location'));
+          },
+          {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 300000,
+          }
+        );
+      });
     }
 
-    return await new Promise((resolve, reject) => {
-      geo.getCurrentPosition(
-        (position: any) => {
-          resolve({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-          });
-        },
-        (error: any) => {
-          reject(new Error(error?.message || 'Unable to get your location'));
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 300000,
-        }
-      );
-    });
+    if (!Location) {
+      throw new Error('Location services are unavailable');
+    }
+
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (!permission.granted) {
+      throw new Error('Permission denied for location access');
+    }
+
+    const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+    return {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      accuracy: position.coords.accuracy ?? undefined,
+    };
   }
 
   getSpecialtyColors(specialty: string) {

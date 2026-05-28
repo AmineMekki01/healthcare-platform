@@ -56,6 +56,9 @@ export type Doctor = {
   locationFr?: string;
   localizedLocation?: string;
 
+  latitude?: number | null;
+  longitude?: number | null;
+
   profilePictureUrl?: string;
   profilePicture?: string;
 
