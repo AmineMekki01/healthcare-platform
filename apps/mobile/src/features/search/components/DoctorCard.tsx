@@ -1,5 +1,5 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { useRouter } from 'expo-router';
+import { Link } from 'expo-router';
 import React from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +37,6 @@ const getNextSlotLabels = (start: any, end: any, locale: string | undefined) => 
 
 export default function DoctorCard({ doctor }: { doctor: Doctor }) {
   const { t, i18n } = useTranslation();
-  const router = useRouter();
 
   const isArabic = (i18n?.language || '').toLowerCase().startsWith('ar');
   const isFrench = (i18n?.language || '').toLowerCase().startsWith('fr');
@@ -51,6 +50,7 @@ export default function DoctorCard({ doctor }: { doctor: Doctor }) {
 
   const displaySpecialty = (doctor as any).localizedSpecialty || doctor.specialty || doctor.specialtyCode || '—';
   const displayLocation = isArabic ? doctor.locationAr : isFrench ? doctor.locationFr : doctor.location;
+  const hasCoordinates = Number.isFinite(Number(doctor.latitude)) && Number.isFinite(Number(doctor.longitude));
 
   const feeValue = Number((doctor as any).consultationFee || (doctor as any).ConsultationFee || 0);
   const ratingValue = Number((doctor as any).ratingScore || doctor.rating || (doctor as any).doctorRating || 0);
@@ -60,21 +60,8 @@ export default function DoctorCard({ doctor }: { doctor: Doctor }) {
 
   const doctorIdFinal = (doctor.doctorId || doctor.userId || doctor.id) as any;
 
-  const goToProfile = () => {
-    if (!doctorIdFinal) return;
-    router.push({
-      pathname: '/(tabs)/doctor-profile/[doctorId]',
-      params: { doctorId: String(doctorIdFinal) },
-    });
-  };
-
   return (
-    <Pressable
-      className="w-full max-w-[400px] overflow-hidden rounded-2xl border border-hc-border bg-white"
-      onPress={() => {
-        goToProfile();
-      }}
-    >
+    <View className="w-full max-w-[400px] overflow-hidden rounded-2xl border border-hc-border bg-white">
       <View className="bg-hc-surface px-4 py-3">
         <View className="flex-row items-center justify-between">
           <View className="flex-1 min-w-0 flex-row items-center gap-3">
@@ -130,6 +117,16 @@ export default function DoctorCard({ doctor }: { doctor: Doctor }) {
           </View>
         )}
 
+        <View className="mb-3 flex-row items-center justify-between rounded-xl bg-hc-surface px-3 py-3">
+          <View className="flex-row items-center gap-2">
+            <FontAwesome name="map-marker" size={16} color="#312E81" />
+            <Text className="text-xs font-bold text-hc-text">{t('search.doctorCard.locationShort', { defaultValue: 'Location' })}</Text>
+          </View>
+          <Text className="text-xs font-semibold text-hc-muted" numberOfLines={1}>
+            {hasCoordinates ? t('search.doctorCard.mapReady', { defaultValue: 'Map ready' }) : t('search.doctorCard.noCoords', { defaultValue: 'No coordinates' })}
+          </Text>
+        </View>
+
         <View className="gap-2">
           <View className="flex-row items-center gap-2">
             <FontAwesome name="map-marker" size={16} color="#312E81" />
@@ -158,15 +155,14 @@ export default function DoctorCard({ doctor }: { doctor: Doctor }) {
           </View>
         </View>
 
-        <Pressable
-          className="mt-4 rounded-xl bg-hc-primary px-4 py-3"
-          onPress={() => {
-            goToProfile();
-          }}
-        >
-          <Text className="text-center text-sm font-extrabold text-white">{t('search.doctorCard.viewProfile', { defaultValue: 'View profile' })}</Text>
-        </Pressable>
+        {doctorIdFinal ? (
+          <Link href={{ pathname: '/(tabs)/doctor-profile/[doctorId]', params: { doctorId: String(doctorIdFinal) } }} asChild>
+            <Pressable className="mt-4 rounded-xl bg-hc-primary px-4 py-3">
+              <Text className="text-center text-sm font-extrabold text-white">{t('search.doctorCard.viewProfile', { defaultValue: 'View profile' })}</Text>
+            </Pressable>
+          </Link>
+        ) : null}
       </View>
-    </Pressable>
+    </View>
   );
 }

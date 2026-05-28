@@ -9,9 +9,25 @@ module.exports = ({ config }) => {
   const enableApiBaseUrlOverride = String(enableApiBaseUrlOverrideEnv || false).toLowerCase() === 'true';
 
   const allowCleartext = !isProd;
+  const hasExpoLocation = (() => {
+    try {
+      require.resolve('expo-location/package.json');
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  const plugins = Array.isArray(config.plugins)
+    ? config.plugins.filter((plugin) => {
+        const pluginName = Array.isArray(plugin) ? plugin[0] : plugin;
+        return pluginName !== 'expo-location' || hasExpoLocation;
+      })
+    : undefined;
 
   return {
     ...config,
+    ...(plugins ? { plugins } : {}),
     extra: {
       ...(config.extra || {}),
       ...(apiBaseUrl ? { EXPO_PUBLIC_API_BASE_URL: apiBaseUrl } : {}),

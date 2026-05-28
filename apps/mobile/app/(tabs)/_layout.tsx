@@ -1,6 +1,6 @@
 import React from 'react';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { Link, Tabs, useRouter } from 'expo-router';
+import { Link, Tabs } from 'expo-router';
 import { Alert, Image, Platform, Pressable, ScrollView, Text, View, useColorScheme as useRnColorScheme, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +33,6 @@ function ScrollableTabBar(props: any) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const enableScroll = scrollEnabled !== undefined ? Boolean(scrollEnabled) : true;
-  const router = useRouter();
   const { t, i18n } = useTranslation();
   const { profile } = useMyProfile();
 
@@ -122,7 +121,7 @@ function ScrollableTabBar(props: any) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('profile.title', { defaultValue: 'Profile' })}
-          onPress={() => router.push('/(tabs)/profile')}
+          onPress={() => navigation.navigate('profile')}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
@@ -377,26 +376,23 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => <TabBarIcon name="calendar" color={color} />,
         }}
       />
+      <Tabs.Screen
+        name="staff-management"
+        options={{
+          title: t('tabs.staff', { defaultValue: 'Staff' }),
+          tabBarIcon: ({ color }) => <TabBarIcon name="users" color={color} />,
+          href: isDoctor ? '/(tabs)/staff-management' : null,
+        }}
+      />
 
-      {isDoctor ? (
-        <Tabs.Screen
-          name="staff-management"
-          options={{
-            title: t('tabs.staff', { defaultValue: 'Staff' }),
-            tabBarIcon: ({ color }) => <TabBarIcon name="users" color={color} />,
-          }}
-        />
-      ) : null}
-
-      {isReceptionist ? (
-        <Tabs.Screen
-          name="receptionist-tools"
-          options={{
-            title: t('tabs.jobOffers'),
-            tabBarIcon: ({ color }) => <TabBarIcon name="briefcase" color={color} />,
-          }}
-        />
-      ) : null}
+      <Tabs.Screen
+        name="receptionist-tools"
+        options={{
+          title: t('tabs.jobOffers'),
+          tabBarIcon: ({ color }) => <TabBarIcon name="briefcase" color={color} />,
+          href: isReceptionist ? '/(tabs)/receptionist-tools' : null,
+        }}
+      />
       <Tabs.Screen
         name="records"
         options={{

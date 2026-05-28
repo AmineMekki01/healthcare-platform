@@ -25,6 +25,59 @@ export type RecentSearchEntry = {
   timestamp: string;
 };
 
+export type DoctorMapCluster = {
+  id: string;
+  latitude: number;
+  longitude: number;
+  doctors: Doctor[];
+};
+
+const normalizeMapCoord = (value: unknown) => {
+  const n = typeof value === 'string' ? Number(value) : Number(value);
+  return Number.isFinite(n) ? Number(n.toFixed(3)) : null;
+};
+
+const buildDoctorMapClusters = (doctors: Doctor[]): DoctorMapCluster[] => {
+  if (!Array.isArray(doctors)) return [];
+
+  const buckets = new Map<string, DoctorMapCluster>();
+
+  doctors.forEach((doctor) => {
+    const latitude = normalizeMapCoord(doctor.latitude);
+    const longitude = normalizeMapCoord(doctor.longitude);
+    if (latitude === null || longitude === null) return;
+
+    const id = `${latitude}:${longitude}`;
+    const existing = buckets.get(id);
+    if (existing) {
+      existing.doctors.push(doctor);
+      return;
+    }
+
+    buckets.set(id, {
+      id,
+      latitude,
+      longitude,
+      doctors: [doctor],
+    });
+  });
+
+  return Array.from(buckets.values());
+};
+
+const getClosestAvailableDoctor = (doctors: Doctor[]): Doctor | null => {
+  if (!Array.isArray(doctors) || doctors.length === 0) return null;
+
+  return doctors
+    .slice()
+    .sort((a, b) => {
+      const aStart = a.nextAvailableSlotStart ? new Date(a.nextAvailableSlotStart).getTime() : Number.POSITIVE_INFINITY;
+      const bStart = b.nextAvailableSlotStart ? new Date(b.nextAvailableSlotStart).getTime() : Number.POSITIVE_INFINITY;
+      return aStart - bStart;
+    })[0]
+    || null;
+};
+
 export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
   const { i18n } = useTranslation();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -47,6 +100,7 @@ export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
   const [searchSuggestions, setSearchSuggestions] = useState<any[]>([]);
   const [recentSearches, setRecentSearches] = useState<RecentSearchEntry[]>([]);
   const [searchMetrics, setSearchMetrics] = useState<any>(null);
+  const [doctorMapClusters, setDoctorMapClusters] = useState<DoctorMapCluster[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
 
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
@@ -103,6 +157,7 @@ export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
 
         setDoctors(scored);
         setFilteredDoctors(scored);
+        setDoctorMapClusters(buildDoctorMapClusters(scored));
         setHasSearched(true);
 
         const start = searchStartTimeRef.current || Date.now();
@@ -171,6 +226,7 @@ export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
         if (analysis.doctors && analysis.doctors.length > 0) {
           setDoctors(analysis.doctors);
           setFilteredDoctors(analysis.doctors);
+          setDoctorMapClusters(buildDoctorMapClusters(analysis.doctors));
           setHasSearched(true);
         }
 
@@ -186,6 +242,7 @@ export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
             const results = await searchService.searchDoctors(nextFilters, currentLanguage);
             setDoctors(results);
             setFilteredDoctors(results);
+            setDoctorMapClusters(buildDoctorMapClusters(results));
             setHasSearched(true);
           }
         }
@@ -226,6 +283,7 @@ export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
         const nearbyDoctors = await searchService.getNearbyDoctors(userLocation, radius, currentLanguage);
         setDoctors(nearbyDoctors);
         setFilteredDoctors(nearbyDoctors);
+        setDoctorMapClusters(buildDoctorMapClusters(nearbyDoctors));
         setHasSearched(true);
       } catch (err: any) {
         setError(formatSearchError(err));
@@ -239,6 +297,7 @@ export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
   const clearSearch = useCallback(() => {
     setDoctors([]);
     setFilteredDoctors([]);
+    setDoctorMapClusters([]);
     setFilters({
       query: '',
       specialty: '',
@@ -302,10 +361,13 @@ export const useSearch = (initialFilters: DoctorSearchParams = {}) => {
   const hasResults = filteredDoctors.length > 0;
   const isEmpty = hasSearched && filteredDoctors.length === 0;
   const canRetry = !!error && hasSearched;
+  const closestAvailableDoctor = getClosestAvailableDoctor(filteredDoctors);
 
   return {
     doctors: filteredDoctors,
     allDoctors: doctors,
+    doctorMapClusters,
+    closestAvailableDoctor,
     loading: isSearching,
     error,
     filters,
