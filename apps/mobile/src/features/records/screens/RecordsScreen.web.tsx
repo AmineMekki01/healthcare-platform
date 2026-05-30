@@ -802,6 +802,7 @@ export default function RecordsWebScreen() {
       visitedFolders.add(folderId);
 
       const children = await recordsService.fetchFolders({ parentId: folderId, sharedWithMe: isSharedWithMe });
+      if (!Array.isArray(children)) return;
       for (const child of children) {
         if (child.file_type === 'file') {
           fileIds.add(child.folder_id);
@@ -812,6 +813,22 @@ export default function RecordsWebScreen() {
     };
 
     try {
+      // Single folder: download directly as a ZIP (backend supports empty folders)
+      if (selectedItems.length === 1 && selectedItems[0]?.file_type === 'folder') {
+        const folderItem = selectedItems[0];
+        const res = await recordsService.downloadFileBinary(folderItem.folder_id);
+        const blob = new Blob([res.bytes], { type: 'application/zip' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.filename.endsWith('.zip') ? res.filename : `${res.filename}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+        return;
+      }
+
       for (const it of selectedItems) {
         if (it.file_type === 'file') {
           fileIds.add(it.folder_id);
