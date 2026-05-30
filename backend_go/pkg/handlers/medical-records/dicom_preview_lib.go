@@ -12,10 +12,29 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 
 	dicom "github.com/suyashkumar/dicom"
 	"github.com/suyashkumar/dicom/pkg/tag"
 )
+
+func parsePreviewParam(raw string, fallback int) int {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return fallback
+	}
+	if parsed < 50 {
+		return 50
+	}
+	if parsed > 150 {
+		return 150
+	}
+	return parsed
+}
 
 func renderDicomPreviewPNGWithLib(raw []byte, frameIndex, brightness, contrast int) ([]byte, error) {
 	ds, err := dicom.Parse(bytes.NewReader(raw), int64(len(raw)), nil, dicom.AllowMismatchPixelDataLength())
