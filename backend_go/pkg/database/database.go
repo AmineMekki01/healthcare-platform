@@ -393,6 +393,8 @@ func createTables(conn *pgxpool.Pool) error {
 			uploaded_by_user_id uuid,
 			uploaded_by_role VARCHAR(50),
 			included_in_rag BOOLEAN DEFAULT FALSE,
+			study_id uuid,
+			is_study_report BOOLEAN DEFAULT FALSE,
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 		)`,

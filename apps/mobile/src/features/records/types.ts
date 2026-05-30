@@ -19,6 +19,10 @@ export type RecordItem = {
   shared_with_id?: string;
   shared_with_name?: string;
   shared_with_type?: string;
+  patient_id?: string | null;
+  owner_user_id?: string | null;
+  study_id?: string | null;
+  is_study_report?: boolean;
 };
 
 export type DownloadUrlResponse = {

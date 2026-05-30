@@ -5,9 +5,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"healthcare_backend/pkg/config"
@@ -412,6 +414,96 @@ func (h *MedicalRecordsHandler) DownloadFile(c *gin.Context) {
 	c.DataFromReader(http.StatusOK, -1, contentType, fileReader, nil)
 }
 
+func (h *MedicalRecordsHandler) DownloadPreviewFile(c *gin.Context) {
+	callerUserID, exists := c.Get("userId")
+	if !exists {
+		log.Println("Unauthorized: userId not found in context")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerID := callerUserID.(string)
+	callerUserType := c.GetString("userType")
+
+	fileID := c.Param("fileId")
+	if fileID == "" {
+		log.Println("Bad request: File ID is required")
+		c.JSON(http.StatusBadRequest, gin.H{"error": "File ID is required"})
+		return
+	}
+
+	var (
+		userID     string
+		folderType sql.NullString
+		patientID  sql.NullString
+	)
+	if err := h.db.QueryRow(
+		context.Background(),
+		"SELECT user_id, folder_type, patient_id FROM folder_file_info WHERE id = $1",
+		fileID,
+	).Scan(&userID, &folderType, &patientID); err != nil {
+		log.Printf("Error querying file info for ID %s: %v", fileID, err)
+		c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		return
+	}
+
+	allowed, consentRequired, err := h.authorizeItemAccess(userID, folderType, patientID, callerID, callerUserType)
+	if err != nil {
+		log.Printf("Error authorizing item access for file ID %s: %v", fileID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate access"})
+		return
+	}
+
+	if !allowed {
+		if consentRequired {
+			log.Printf("Access denied for file ID %s: consent required", fileID)
+			c.JSON(http.StatusForbidden, gin.H{"error": "Consent required"})
+			return
+		}
+		log.Printf("Access denied for file ID %s: forbidden", fileID)
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	file, fileReader, err := h.medicalRecordsService.DownloadFile(fileID)
+	if err != nil {
+		log.Printf("Error loading preview source file ID %s: %v", fileID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load file"})
+		return
+	}
+	defer fileReader.Close()
+	if tempZip, ok := fileReader.(*os.File); ok {
+		log.Printf("Removing temp file: %s", tempZip.Name())
+		defer os.Remove(tempZip.Name())
+	}
+
+	if file == nil || file.Ext == nil || strings.ToLower(strings.TrimSpace(*file.Ext)) != "dcm" {
+		log.Printf("Preview not available for file ID %s: unsupported format", fileID)
+		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "Preview is only available for DICOM files"})
+		return
+	}
+
+	brightness := parsePreviewParam(c.Query("brightness"), 100)
+	contrast := parsePreviewParam(c.Query("contrast"), 100)
+
+	raw, err := io.ReadAll(fileReader)
+	if err != nil {
+		log.Printf("Error reading DICOM file %s: %v", fileID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read DICOM file"})
+		return
+	}
+
+	frameIndex, _ := strconv.Atoi(c.Query("frame"))
+	preview, err := renderDicomPreviewPNGWithLib(raw, frameIndex, brightness, contrast)
+	if err != nil {
+		log.Printf("Error rendering DICOM preview for %s: %v", fileID, err)
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.Header("Cache-Control", "no-cache")
+	c.Data(http.StatusOK, "image/png", preview)
+}
+
 func (h *MedicalRecordsHandler) GetDownloadURL(c *gin.Context) {
 	callerUserID, exists := c.Get("userId")
 	if !exists {
@@ -693,7 +785,6 @@ func (h *MedicalRecordsHandler) DeleteFolderAndContents(c *gin.Context) {
 		return
 	}
 
-	// Shared copies are read-only for patients, but doctors can manage (rename/delete) their own shared copies.
 	if sharedByID.Valid && callerUserType != "doctor" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
 		return

@@ -21,6 +21,7 @@ func SetupMedicalRecordsRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *c
 	records.DELETE("/delete-files/:folderId", handler.DeleteFolderAndContents)
 	records.PATCH("/rename-item", handler.RenameFileOrFolder)
 	records.POST("/upload-file", handler.UploadFile)
+	records.GET("/preview-file/:fileId", handler.DownloadPreviewFile)
 	records.GET("/download-file/:fileId", handler.DownloadFile)
 	records.GET("/download-url/:fileId", handler.GetDownloadURL)
 	records.POST("/download-multiple-files", handler.DownloadMultipleFiles)

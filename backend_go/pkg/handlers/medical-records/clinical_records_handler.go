@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"healthcare_backend/pkg/utils"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v4/pgxpool"
 )
 
@@ -165,8 +167,6 @@ func (h *ClinicalRecordsHandler) GetAllUsers(c *gin.Context) {
 }
 
 func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) {
-	var fileInfo models.FileFolder
-
 	callerUserID, exists := c.Get("userId")
 	if !exists {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
@@ -201,20 +201,6 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 		return
 	}
 
-	file, handler, err := c.Request.FormFile("file")
-	if err != nil {
-		log.Printf("Error retrieving file from request: %v", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Could not get file from request"})
-		return
-	}
-	defer file.Close()
-
-	validatedUpload, err := utils.ValidateAndReadUploadedFile(file, handler, utils.MedicalDocumentUploadPolicy())
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
 	patientID := c.Request.FormValue("patient_id")
 	category := c.Request.FormValue("category")
 	folderName := c.Request.FormValue("folder_name")
@@ -229,30 +215,6 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 	if category == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Category is required for clinical documents"})
 		return
-	}
-
-	if bodyPart != "" {
-		bp := strings.ToUpper(bodyPart)
-		switch models.BodyPart(bp) {
-		case models.BodyPartHead, models.BodyPartNeck, models.BodyPartChest, models.BodyPartAbdomen, models.BodyPartPelvis,
-			models.BodyPartSpine, models.BodyPartArm, models.BodyPartHand, models.BodyPartLeg, models.BodyPartFoot,
-			models.BodyPartBrain, models.BodyPartHeart, models.BodyPartLungs, models.BodyPartKidney, models.BodyPartLiver,
-			models.BodyPartKnee, models.BodyPartShoulder, models.BodyPartHip, models.BodyPartAnkle, models.BodyPartWrist,
-			models.BodyPartFullBody, models.BodyPartOther:
-			fileInfo.BodyPart = &bp
-		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid body part"})
-			return
-		}
-	}
-
-	if studyDateStr != "" {
-		parsed, err := time.Parse("2006-01-02", studyDateStr)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid study date"})
-			return
-		}
-		fileInfo.StudyDate = &parsed
 	}
 
 	var hasRelationship bool
@@ -276,46 +238,184 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 		return
 	}
 
-	uploadedByUserID := callerUserID.(string)
-	uploadedByRole := callerUserType
-
-	fileInfo.Name = validatedUpload.FileName
-	fileInfo.Type = "file"
-	ext := strings.TrimPrefix(validatedUpload.Extension, ".")
-	fileInfo.Ext = &ext
-
-	fileInfo.FolderType = models.FolderTypeClinical
-	categoryEnum := models.Category(category)
-	fileInfo.Category = &categoryEnum
-	fileInfo.PatientID = &patientID
-	fileInfo.OwnerUserID = &patientID
-	fileInfo.UploadedByUserID = &uploadedByUserID
-	fileInfo.UploadedByRole = &uploadedByRole
-	fileInfo.UserID = patientID
-	fileInfo.UserType = "patient"
-
-	var firstName, lastName string
+	// Fetch doctor name
+	var firstName, lastName, doctorName string
+	var doctorNamePtr *string
 	if err := h.db.QueryRow(context.Background(), "SELECT first_name, last_name FROM doctor_info WHERE doctor_id = $1", effectiveDoctorID).Scan(&firstName, &lastName); err == nil {
-		doctorName := strings.TrimSpace(firstName + " " + lastName)
+		doctorName = strings.TrimSpace(firstName + " " + lastName)
 		if doctorName != "" {
-			fileInfo.DoctorName = &doctorName
+			doctorNamePtr = &doctorName
 		}
 	} else {
 		log.Printf("UploadAndShareClinicalDocument: failed to load doctor name: %v", err)
 	}
 
-	if err := h.medicalRecordsService.ShareDocumentToPatient(&fileInfo, bytes.NewReader(validatedUpload.Content), folderName, validatedUpload.Size, validatedUpload.ContentType); err != nil {
-		log.Printf("Error uploading clinical document: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload clinical document"})
+	categoryEnum := models.Category(category)
+	uploadedByUserID := callerUserID.(string)
+	uploadedByRole := callerUserType
+
+	var bodyPartPtr *string
+	if bodyPart != "" {
+		bp := strings.ToUpper(bodyPart)
+		switch models.BodyPart(bp) {
+		case models.BodyPartHead, models.BodyPartNeck, models.BodyPartChest, models.BodyPartAbdomen, models.BodyPartPelvis,
+			models.BodyPartSpine, models.BodyPartArm, models.BodyPartHand, models.BodyPartLeg, models.BodyPartFoot,
+			models.BodyPartBrain, models.BodyPartHeart, models.BodyPartLungs, models.BodyPartKidney, models.BodyPartLiver,
+			models.BodyPartKnee, models.BodyPartShoulder, models.BodyPartHip, models.BodyPartAnkle, models.BodyPartWrist,
+			models.BodyPartFullBody, models.BodyPartOther:
+			bodyPartPtr = &bp
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid body part"})
+			return
+		}
+	}
+
+	var studyDatePtr *time.Time
+	if studyDateStr != "" {
+		parsed, err := time.Parse("2006-01-02", studyDateStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid study date"})
+			return
+		}
+		studyDatePtr = &parsed
+	}
+
+	// For imaging studies, generate a unique StudyID to link all study files together.
+	var studyIDPtr *string
+	if categoryEnum.IsImagingCategory() {
+		studyUUID, _ := uuid.NewRandom()
+		idStr := studyUUID.String()
+		studyIDPtr = &idStr
+	}
+
+	var filesToUpload []*utils.ValidatedUpload
+
+	if formFiles, ok := c.Request.MultipartForm.File["file"]; ok {
+		for _, fh := range formFiles {
+			f, err := fh.Open()
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Failed to open file %s: %v", fh.Filename, err)})
+				return
+			}
+			validated, err := utils.ValidateAndReadUploadedFile(f, fh, utils.MedicalDocumentUploadPolicy())
+			f.Close()
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Validation failed for file %s: %v", fh.Filename, err)})
+				return
+			}
+			filesToUpload = append(filesToUpload, validated)
+		}
+	}
+
+	// Read "files" files (alternative key)
+	if formFiles, ok := c.Request.MultipartForm.File["files"]; ok {
+		for _, fh := range formFiles {
+			f, err := fh.Open()
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Failed to open file %s: %v", fh.Filename, err)})
+				return
+			}
+			validated, err := utils.ValidateAndReadUploadedFile(f, fh, utils.MedicalDocumentUploadPolicy())
+			f.Close()
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Validation failed for file %s: %v", fh.Filename, err)})
+				return
+			}
+			filesToUpload = append(filesToUpload, validated)
+		}
+	}
+
+	if len(filesToUpload) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "At least one file is required"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message":    "Clinical document uploaded successfully",
-		"documentId": fileInfo.ID,
-		"category":   category,
-		"patientId":  patientID,
-	})
+	var uploadedDocumentIDs []string
+	for _, valUpload := range filesToUpload {
+		var fileInfo models.FileFolder
+		fileInfo.Name = valUpload.FileName
+		fileInfo.Type = "file"
+		ext := strings.TrimPrefix(valUpload.Extension, ".")
+		fileInfo.Ext = &ext
+
+		fileInfo.FolderType = models.FolderTypeClinical
+		fileInfo.Category = &categoryEnum
+		fileInfo.BodyPart = bodyPartPtr
+		fileInfo.StudyDate = studyDatePtr
+		fileInfo.DoctorName = doctorNamePtr
+		fileInfo.PatientID = &patientID
+		fileInfo.OwnerUserID = &patientID
+		fileInfo.UploadedByUserID = &uploadedByUserID
+		fileInfo.UploadedByRole = &uploadedByRole
+		fileInfo.UserID = patientID
+		fileInfo.UserType = "patient"
+		fileInfo.StudyID = studyIDPtr
+		fileInfo.IsStudyReport = false
+
+		if err := h.medicalRecordsService.ShareDocumentToPatient(&fileInfo, bytes.NewReader(valUpload.Content), folderName, valUpload.Size, valUpload.ContentType); err != nil {
+			log.Printf("Error uploading clinical file %s: %v", valUpload.FileName, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to upload file %s", valUpload.FileName)})
+			return
+		}
+		uploadedDocumentIDs = append(uploadedDocumentIDs, fileInfo.ID)
+	}
+
+	var reportDocumentID string
+	if rfh, err := c.FormFile("report_file"); err == nil {
+		rf, err := rfh.Open()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Failed to open report file: %v", err)})
+			return
+		}
+		valReport, err := utils.ValidateAndReadUploadedFile(rf, rfh, utils.MedicalDocumentUploadPolicy())
+		rf.Close()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Validation failed for report file: %v", err)})
+			return
+		}
+
+		var fileInfo models.FileFolder
+		fileInfo.Name = valReport.FileName
+		fileInfo.Type = "file"
+		ext := strings.TrimPrefix(valReport.Extension, ".")
+		fileInfo.Ext = &ext
+
+		fileInfo.FolderType = models.FolderTypeClinical
+		fileInfo.Category = &categoryEnum
+		fileInfo.BodyPart = bodyPartPtr
+		fileInfo.StudyDate = studyDatePtr
+		fileInfo.DoctorName = doctorNamePtr
+		fileInfo.PatientID = &patientID
+		fileInfo.OwnerUserID = &patientID
+		fileInfo.UploadedByUserID = &uploadedByUserID
+		fileInfo.UploadedByRole = &uploadedByRole
+		fileInfo.UserID = patientID
+		fileInfo.UserType = "patient"
+		fileInfo.StudyID = studyIDPtr
+		fileInfo.IsStudyReport = true
+
+		if err := h.medicalRecordsService.ShareDocumentToPatient(&fileInfo, bytes.NewReader(valReport.Content), folderName, valReport.Size, valReport.ContentType); err != nil {
+			log.Printf("Error uploading study report file %s: %v", valReport.FileName, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload study report file"})
+			return
+		}
+		reportDocumentID = fileInfo.ID
+	}
+
+	resp := gin.H{
+		"message":     "Clinical document(s) uploaded successfully",
+		"documentIds": uploadedDocumentIDs,
+		"category":    category,
+		"patientId":   patientID,
+	}
+	if studyIDPtr != nil {
+		resp["studyId"] = *studyIDPtr
+	}
+	if reportDocumentID != "" {
+		resp["reportDocumentId"] = reportDocumentID
+	}
+
+	c.JSON(http.StatusOK, resp)
 }
 
 func (h *ClinicalRecordsHandler) GetCategoriesForRole(c *gin.Context) {

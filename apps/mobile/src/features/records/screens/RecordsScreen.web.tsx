@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, I18nManager, Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, I18nManager, Image, Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useTranslation } from 'react-i18next';
 import * as DocumentPicker from 'expo-document-picker';
@@ -7,6 +7,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { useAuth } from '@/shared/auth';
 import { ApiError } from '@/lib/apiClient';
 import { recordsService, type ClinicalCategory, type EligibleUser, type MedicalRecordConsent, type RecordHistoryEntry, type RecordItem } from '@/features/records';
+import { bytesToDataUri } from '@/features/records/utils/binary';
 
 const CLINICAL_BODY_PARTS: Array<{ value: string; labelKey: string }> = [
   { value: 'HEAD', labelKey: 'records.bodyParts.head' },
@@ -100,7 +101,184 @@ export default function RecordsWebScreen() {
   const [clinicalUploadPatientId, setClinicalUploadPatientId] = useState<string>('');
   const [clinicalUploadCategory, setClinicalUploadCategory] = useState<string>('');
   const [clinicalUploadFiles, setClinicalUploadFiles] = useState<any[]>([]);
+  const [clinicalUploadReportFile, setClinicalUploadReportFile] = useState<any | null>(null);
   const [clinicalUploadSending, setClinicalUploadSending] = useState(false);
+
+  const [dicomViewerOpen, setDicomViewerOpen] = useState(false);
+  const [dicomTargetItem, setDicomTargetItem] = useState<RecordItem | null>(null);
+  const [dicomStudyFiles, setDicomStudyFiles] = useState<RecordItem[]>([]);
+  const [dicomImageFiles, setDicomImageFiles] = useState<RecordItem[]>([]);
+  const [dicomReportFile, setDicomReportFile] = useState<RecordItem | null>(null);
+  const [dicomContrast, setDicomContrast] = useState(100);
+  const [dicomBrightness, setDicomBrightness] = useState(100);
+  const [dicomSlice, setDicomSlice] = useState(1);
+  const [dicomZoom, setDicomZoom] = useState(100);
+  const [dicomImageUrl, setDicomImageUrl] = useState<string | null>(null);
+  const [dicomImageLoading, setDicomImageLoading] = useState(false);
+  const [dicomPreloading, setDicomPreloading] = useState(false);
+  const dicomImageCache = useRef<Map<string, string>>(new Map());
+  const [dicomPanX, setDicomPanX] = useState(0);
+  const [dicomPanY, setDicomPanY] = useState(0);
+  const dragState = useRef({ dragging: false, startX: 0, startY: 0, panX: 0, panY: 0 });
+  const [expandedStudies, setExpandedStudies] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!dicomViewerOpen || !dicomTargetItem) {
+      setDicomImageUrl(null);
+      setDicomImageLoading(false);
+      setDicomPreloading(false);
+      dicomImageCache.current.clear();
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadActiveImage = async () => {
+      const activeFile = dicomImageFiles[dicomSlice - 1] || dicomTargetItem;
+      if (!activeFile) return;
+
+      const isDCM = activeFile.extension?.toLowerCase() === 'dcm' || activeFile.name.toLowerCase().endsWith('.dcm');
+      const cacheKey = activeFile.folder_id;
+      const cached = dicomImageCache.current.get(cacheKey);
+      if (cached) {
+        setDicomImageUrl(cached);
+        setDicomImageLoading(false);
+        return;
+      }
+
+      setDicomImageLoading(true);
+
+      try {
+        if (isDCM) {
+          const { bytes } = await recordsService.downloadDicomPreviewBinary(activeFile.folder_id);
+          if (cancelled) return;
+          const dataUri = bytesToDataUri(bytes, 'image/png');
+          dicomImageCache.current.set(cacheKey, dataUri);
+          if (!cancelled) {
+            setDicomImageUrl(dataUri);
+          }
+        } else {
+          const res = await recordsService.downloadFileBinary(activeFile.folder_id);
+          if (cancelled) return;
+          const dataUri = bytesToDataUri(res.bytes, 'application/octet-stream');
+          dicomImageCache.current.set(cacheKey, dataUri);
+          if (!cancelled) {
+            setDicomImageUrl(dataUri);
+          }
+        }
+      } catch (e) {
+        if (!cancelled) {
+          console.warn('Failed to load clinical image url', e);
+          setDicomImageUrl(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setDicomImageLoading(false);
+        }
+      }
+    };
+
+    loadActiveImage();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dicomViewerOpen, dicomSlice, dicomTargetItem, dicomImageFiles]);
+
+  // Reset pan when zoom returns to 100% or slice changes
+  useEffect(() => {
+    if (dicomZoom <= 100) {
+      setDicomPanX(0);
+      setDicomPanY(0);
+    }
+  }, [dicomZoom, dicomSlice]);
+
+  useEffect(() => {
+    if (!dicomViewerOpen || dicomZoom <= 100) return;
+
+    const onMove = (e: MouseEvent) => {
+      if (!dragState.current.dragging) return;
+      const dx = e.clientX - dragState.current.startX;
+      const dy = e.clientY - dragState.current.startY;
+      const scale = dicomZoom / 100;
+      const maxOffset = 100 * (scale - 1);
+      setDicomPanX((prev) => Math.max(-maxOffset, Math.min(maxOffset, dragState.current.panX + dx)));
+      setDicomPanY((prev) => Math.max(-maxOffset, Math.min(maxOffset, dragState.current.panY + dy)));
+    };
+
+    const onUp = () => {
+      dragState.current.dragging = false;
+      document.body.style.cursor = '';
+    };
+
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    return () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+  }, [dicomViewerOpen, dicomZoom]);
+
+  // Keyboard navigation for slices
+  useEffect(() => {
+    if (!dicomViewerOpen || dicomImageFiles.length <= 1 || dicomPreloading) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setDicomSlice((prev) => Math.min(dicomImageFiles.length, prev + 1));
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setDicomSlice((prev) => Math.max(1, prev - 1));
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [dicomViewerOpen, dicomImageFiles.length, dicomPreloading]);
+
+  // Preload ALL study slices once when viewer opens (throttled concurrency, NOT on slice change)
+  useEffect(() => {
+    if (!dicomViewerOpen || dicomImageFiles.length <= 1) return;
+
+    let cancelled = false;
+    const CONCURRENCY = 3;
+
+    const preloadAll = async () => {
+      const uncached: RecordItem[] = [];
+      for (const file of dicomImageFiles) {
+        if (!dicomImageCache.current.has(file.folder_id)) {
+          uncached.push(file);
+        }
+      }
+
+      if (uncached.length === 0) return;
+      if (!cancelled) setDicomPreloading(true);
+
+      for (let i = 0; i < uncached.length; i += CONCURRENCY) {
+        if (cancelled) return;
+        const batch = uncached.slice(i, i + CONCURRENCY);
+        await Promise.all(
+          batch.map(async (file) => {
+            if (cancelled) return;
+            if (dicomImageCache.current.has(file.folder_id)) return;
+            try {
+              const { bytes } = await recordsService.downloadDicomPreviewBinary(file.folder_id);
+              if (cancelled) return;
+              dicomImageCache.current.set(file.folder_id, bytesToDataUri(bytes, 'image/png'));
+            } catch {
+              // ignore preload errors
+            }
+          })
+        );
+      }
+
+      if (!cancelled) setDicomPreloading(false);
+    };
+
+    preloadAll();
+    return () => {
+      cancelled = true;
+    };
+  }, [dicomViewerOpen, dicomImageFiles]);
   const [clinicalFolderName, setClinicalFolderName] = useState<string>('');
   const [clinicalStudyDate, setClinicalStudyDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   const [clinicalBodyPart, setClinicalBodyPart] = useState<string>('');
@@ -183,6 +361,7 @@ export default function RecordsWebScreen() {
 
   const selectionEnabled =
     section === 'personal' ||
+    section === 'clinical' ||
     isSharedByMe ||
     (isSharedWithMe && userType === 'doctor');
 
@@ -436,14 +615,40 @@ export default function RecordsWebScreen() {
         return;
       }
 
+      const isDICOM = item.extension === 'dcm' || item.name.toLowerCase().endsWith('.dcm');
+      const isImagingStudy = isDICOM || Boolean(item.study_id);
+
+      if (isImagingStudy) {
+        const studyId = item.study_id;
+        const studyFiles = studyId ? items.filter((x) => x.study_id === studyId) : [item];
+        const images = studyFiles.filter((x) => !x.is_study_report);
+        const report = studyFiles.find((x) => x.is_study_report) || null;
+
+        setDicomTargetItem(item);
+        setDicomStudyFiles(studyFiles);
+        setDicomImageFiles(images);
+        setDicomReportFile(report);
+        setDicomContrast(100);
+        setDicomBrightness(100);
+        setDicomSlice(1);
+        setDicomZoom(100);
+        setDicomPanX(0);
+        setDicomPanY(0);
+        setDicomViewerOpen(true);
+        return;
+      }
+
       try {
-        const res = await recordsService.getDownloadUrl(item.folder_id);
-        window.open(res.url, '_blank');
+        const res = await recordsService.downloadFileBinary(item.folder_id);
+        const blob = new Blob([res.bytes], { type: 'application/octet-stream' });
+        const url = window.URL.createObjectURL(blob);
+        window.open(url, '_blank');
+        window.setTimeout(() => window.URL.revokeObjectURL(url), 30_000);
       } catch (e) {
         Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric')));
       }
     },
-    [isClinical, isSharedByMe, t]
+    [isClinical, isSharedByMe, items, t]
   );
 
   const onCreateFolder = useCallback(async () => {
@@ -644,7 +849,7 @@ export default function RecordsWebScreen() {
 
   const showSelectionActions = selectionEnabled && selectedIds.size > 0;
   const shareAllowed = section === 'personal' && selectedIds.size > 0;
-  const renameAllowed = selectionEnabled && selectedIds.size === 1;
+  const renameAllowed = selectionEnabled && selectedIds.size === 1 && section !== 'clinical';
   const historyAllowed = selectionEnabled && selectedIds.size === 1;
   const downloadAllowed = selectionEnabled && selectedIds.size > 0;
 
@@ -886,6 +1091,7 @@ export default function RecordsWebScreen() {
                           setClinicalUploadPatientId(targetPatientId);
                           setClinicalUploadCategory(clinicalBrowseCategory);
                           setClinicalUploadFiles([]);
+                          setClinicalUploadReportFile(null);
                           setClinicalUploadOpen(true);
                         }}
                       >
@@ -917,6 +1123,7 @@ export default function RecordsWebScreen() {
                         setClinicalUploadPatientId(targetPatientId);
                         setClinicalUploadCategory(clinicalBrowseCategory);
                         setClinicalUploadFiles([]);
+                        setClinicalUploadReportFile(null);
                         setClinicalUploadOpen(true);
                       }}
                     >
@@ -1069,80 +1276,203 @@ export default function RecordsWebScreen() {
 
                           {open ? (
                             <View>
-                              {g.items.map((item) => {
-                              const isFolder = item.file_type === 'folder';
-                              const selected = selectedIds.has(item.folder_id);
-                              const isClinicalItem =
-                                String((item as any)?.folder_type || '').toUpperCase() === 'CLINICAL' || Boolean((item as any)?.category);
-                              const badgeLabel = isClinicalItem ? t('records.badges.clinical') : t('records.badges.personal');
-                              const dateRaw = (item.study_date || item.updated_at || item.created_at || '') as string;
-                              let dateLabel = '';
-                              if (dateRaw) {
-                                const d = new Date(dateRaw);
-                                if (!Number.isNaN(d.getTime())) {
-                                  dateLabel = d.toLocaleDateString(i18n.language, { month: 'short', day: '2-digit', year: 'numeric' });
+                              {(() => {
+                                const studyMap = new Map<string, RecordItem[]>();
+                                for (const it of g.items) {
+                                  if (it.study_id) {
+                                    const arr = studyMap.get(it.study_id) || [];
+                                    arr.push(it);
+                                    studyMap.set(it.study_id, arr);
+                                  }
                                 }
-                              }
-                              const subtitle = isSharedWithMe
-                                ? `${t('records.sharedBy')} ${item.shared_by_name || ''}`
-                                : isSharedByMe
-                                  ? `${t('records.sharedWith')} ${item.shared_with_name || ''}`
-                                  : item.shared_by_id
-                                    ? `${t('records.sharedBy')} ${item.shared_by_name || ''}`
-                                    : '';
+                                const seenStudies = new Set<string>();
+                                const rows: React.ReactNode[] = [];
 
-                              return (
-                                <View key={item.folder_id} className={selected ? 'flex-row border-b border-slate-100 bg-slate-50 px-4 py-3' : 'flex-row border-b border-slate-100 px-4 py-3'}>
-                                  <Pressable className="w-10 items-center justify-center" onPress={() => toggleSelect(item.folder_id)}>
-                                    <FontAwesome name={selected ? 'check-square-o' : 'square-o'} size={18} color={selected ? '#0f172a' : '#94a3b8'} />
-                                  </Pressable>
+                                for (const item of g.items) {
+                                  if (!item.study_id) {
+                                    // Render normal non-study item
+                                    rows.push(renderItemRow(item));
+                                    continue;
+                                  }
+                                  const studyItems = studyMap.get(item.study_id)!;
+                                  if (studyItems.length === 1) {
+                                    rows.push(renderItemRow(item));
+                                    continue;
+                                  }
+                                  if (seenStudies.has(item.study_id)) continue;
+                                  seenStudies.add(item.study_id);
 
-                                  <Pressable className="flex-1" onPress={() => onOpenItem(item)}>
-                                    <View className="flex-row items-center gap-2">
-                                      <FontAwesome name={isFolder ? 'folder' : 'file'} size={16} color={isFolder ? '#0f172a' : '#334155'} />
-                                      <Text className="font-extrabold text-slate-900" numberOfLines={1}>
-                                        {item.name}
-                                      </Text>
-                                    </View>
-                                    {showDocumentMetaLine ? (
-                                      <View className="mt-1 flex-row items-center gap-2">
-                                        <View className={isClinicalItem ? 'rounded-full bg-blue-50 px-2 py-1' : 'rounded-full bg-slate-100 px-2 py-1'}>
-                                          <Text className={isClinicalItem ? 'text-xs font-extrabold text-blue-700' : 'text-xs font-extrabold text-slate-700'}>{badgeLabel}</Text>
+                                  const studyExpanded = expandedStudies.has(item.study_id);
+                                  const allSelected = studyItems.every((x) => selectedIds.has(x.folder_id));
+                                  const someSelected = studyItems.some((x) => selectedIds.has(x.folder_id)) && !allSelected;
+                                  const firstItem = studyItems[0];
+                                  const dateRaw = (firstItem.study_date || firstItem.updated_at || firstItem.created_at || '') as string;
+                                  let dateLabel = '';
+                                  if (dateRaw) {
+                                    const d = new Date(dateRaw);
+                                    if (!Number.isNaN(d.getTime())) {
+                                      dateLabel = d.toLocaleDateString(i18n.language, { month: 'short', day: '2-digit', year: 'numeric' });
+                                    }
+                                  }
+                                  const bodyPart = firstItem.body_part || '';
+                                  const bodyPartTranslated = bodyPart ? t(`records.bodyParts.${bodyPart.toLowerCase()}` as any, { defaultValue: bodyPart }) : '';
+                                  const studyName = bodyPart ? `${bodyPartTranslated} ${t('records.studySuffix', { defaultValue: 'Study' })}` : t('records.imagingStudy', { defaultValue: 'Imaging Study' });
+                                  const totalSize = studyItems.reduce((sum, x) => sum + (x.size || 0), 0);
+
+                                  rows.push(
+                                    <View key={`study-${item.study_id}`} className="border-b border-slate-200">
+                                      <View className={allSelected ? 'flex-row bg-slate-50 px-4 py-3' : 'flex-row px-4 py-3'}>
+                                        {selectionEnabled ? (
+                                          <Pressable className="w-10 items-center justify-center" onPress={() => {
+                                            if (allSelected) {
+                                              studyItems.forEach((x) => selectedIds.delete(x.folder_id));
+                                            } else {
+                                              studyItems.forEach((x) => selectedIds.add(x.folder_id));
+                                            }
+                                            setSelectedIds(new Set(selectedIds));
+                                          }}>
+                                            <FontAwesome name={allSelected ? 'check-square-o' : someSelected ? 'minus-square-o' : 'square-o'} size={18} color={allSelected || someSelected ? '#0f172a' : '#94a3b8'} />
+                                          </Pressable>
+                                        ) : (
+                                          <View className="w-10" />
+                                        )}
+
+                                        <Pressable className="flex-1" onPress={() => onOpenItem(firstItem)}>
+                                          <View className="flex-row items-center gap-2">
+                                            <FontAwesome name="folder-open" size={16} color="#0f172a" />
+                                            <Text className="font-extrabold text-slate-900" numberOfLines={1}>
+                                              {studyName}
+                                            </Text>
+                                            <View className="rounded-full bg-indigo-50 px-2 py-1">
+                                              <Text className="text-xs font-extrabold text-indigo-700">{studyItems.length} slices</Text>
+                                            </View>
+                                            {studyItems.some((x) => x.is_study_report) ? (
+                                              <View className="rounded-full bg-emerald-50 px-2 py-1">
+                                                <Text className="text-xs font-extrabold text-emerald-700">{t('records.hasReport', { defaultValue: 'Report' })}</Text>
+                                              </View>
+                                            ) : null}
+                                          </View>
+                                          {showDocumentMetaLine ? (
+                                            <View className="mt-1 flex-row items-center gap-2">
+                                              <View className="rounded-full bg-blue-50 px-2 py-1">
+                                                <Text className="text-xs font-extrabold text-blue-700">{t('records.badges.clinical')}</Text>
+                                              </View>
+                                              <Text className="text-xs font-semibold text-slate-500" numberOfLines={1}>{dateLabel}</Text>
+                                            </View>
+                                          ) : null}
+                                        </Pressable>
+
+                                        <Text className="text-right font-semibold text-slate-700" style={{ width: typeColumnWidth }}>{t('records.itemType.study')}</Text>
+                                        {showDateColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: dateColumnWidth }} numberOfLines={1}>{dateLabel}</Text> : null}
+                                        {showSizeColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: sizeColumnWidth }}>{recordsService.formatFileSize(totalSize)}</Text> : null}
+                                        {showSharedColumn ? (
+                                          <Text className="text-right font-semibold text-slate-600" style={{ width: sharedColumnWidth }} numberOfLines={1}>
+                                            {isSharedWithMe ? (firstItem.shared_by_name || '') : isSharedByMe ? (firstItem.shared_with_name || '') : ''}
+                                          </Text>
+                                        ) : null}
+
+                                        <View className={isCompactTable ? 'flex-row justify-end gap-2' : 'flex-row justify-end gap-3'} style={{ width: actionsColumnWidth }}>
+                                          <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => onOpenItem(firstItem)}>
+                                            <FontAwesome name="external-link" size={14} color="#0f172a" />
+                                          </Pressable>
+                                          <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => {
+                                            setExpandedStudies((prev) => {
+                                              const next = new Set(prev);
+                                              if (next.has(item.study_id!)) next.delete(item.study_id!);
+                                              else next.add(item.study_id!);
+                                              return next;
+                                            });
+                                          }}>
+                                            <FontAwesome name={studyExpanded ? 'chevron-up' : 'chevron-down'} size={14} color="#0f172a" />
+                                          </Pressable>
                                         </View>
-                                        {subtitle ? <Text className="text-xs font-semibold text-slate-500" numberOfLines={1}>{subtitle}</Text> : null}
                                       </View>
-                                    ) : null}
-                                  </Pressable>
 
-                                  <Text className="text-right font-semibold text-slate-700" style={{ width: typeColumnWidth }}>{isFolder ? t('records.itemType.folder') : t('records.itemType.file')}</Text>
-                                  {showDateColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: dateColumnWidth }} numberOfLines={1}>{dateLabel}</Text> : null}
-                                  {showSizeColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: sizeColumnWidth }}>{isFolder ? '' : recordsService.formatFileSize(item.size)}</Text> : null}
-                                  {showSharedColumn ? (
-                                    <Text className="text-right font-semibold text-slate-600" style={{ width: sharedColumnWidth }} numberOfLines={1}>
-                                      {isSharedWithMe ? (item.shared_by_name || '') : isSharedByMe ? (item.shared_with_name || '') : ''}
-                                    </Text>
-                                  ) : null}
+                                      {studyExpanded ? (
+                                        <View className="border-t border-slate-100 bg-slate-50">
+                                          {studyItems.map((slice) => renderItemRow(slice, true))}
+                                        </View>
+                                      ) : null}
+                                    </View>
+                                  );
+                                }
+                                return rows;
 
-                                  <View className={isCompactTable ? 'flex-row justify-end gap-2' : 'flex-row justify-end gap-3'} style={{ width: actionsColumnWidth }}>
-                                    <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => onOpenItem(item)}>
-                                      <FontAwesome name="external-link" size={14} color="#0f172a" />
-                                    </Pressable>
-                                    {canEditDeleteItems ? (
-                                      <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => onRenameSingle(item)}>
-                                        <FontAwesome name="pencil" size={14} color="#0f172a" />
+                                function renderItemRow(item: RecordItem, isNested?: boolean) {
+                                  const isFolder = item.file_type === 'folder';
+                                  const selected = selectedIds.has(item.folder_id);
+                                  const isClinicalItem =
+                                    String((item as any)?.folder_type || '').toUpperCase() === 'CLINICAL' || Boolean((item as any)?.category);
+                                  const badgeLabel = isClinicalItem ? t('records.badges.clinical') : t('records.badges.personal');
+                                  const dateRaw = (item.study_date || item.updated_at || item.created_at || '') as string;
+                                  let dateLabel = '';
+                                  if (dateRaw) {
+                                    const d = new Date(dateRaw);
+                                    if (!Number.isNaN(d.getTime())) {
+                                      dateLabel = d.toLocaleDateString(i18n.language, { month: 'short', day: '2-digit', year: 'numeric' });
+                                    }
+                                  }
+                                  const subtitle = isSharedWithMe
+                                    ? `${t('records.sharedBy')} ${item.shared_by_name || ''}`
+                                    : isSharedByMe
+                                      ? `${t('records.sharedWith')} ${item.shared_with_name || ''}`
+                                      : item.shared_by_id
+                                        ? `${t('records.sharedBy')} ${item.shared_by_name || ''}`
+                                        : '';
+
+                                  return (
+                                    <View key={item.folder_id} className={selected ? 'flex-row border-b border-slate-100 bg-slate-50 px-4 py-3' : `flex-row border-b border-slate-100 px-4 py-3 ${isNested ? 'pl-10' : ''}`}>
+                                      <Pressable className="w-10 items-center justify-center" onPress={() => toggleSelect(item.folder_id)}>
+                                        <FontAwesome name={selected ? 'check-square-o' : 'square-o'} size={18} color={selected ? '#0f172a' : '#94a3b8'} />
                                       </Pressable>
-                                    ) : null}
-                                    {canEditDeleteItems ? (
-                                      <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-red-50' : 'h-9 w-9 items-center justify-center rounded-xl bg-red-50'} onPress={() => onDeleteSingle(item)}>
-                                        <FontAwesome name="trash" size={14} color="#dc2626" />
+
+                                      <Pressable className="flex-1" onPress={() => onOpenItem(item)}>
+                                        <View className="flex-row items-center gap-2">
+                                          <FontAwesome name={isFolder ? 'folder' : 'file'} size={16} color={isFolder ? '#0f172a' : '#334155'} />
+                                          <Text className="font-extrabold text-slate-900" numberOfLines={1}>
+                                            {item.name}
+                                          </Text>
+                                        </View>
+                                        {showDocumentMetaLine ? (
+                                          <View className="mt-1 flex-row items-center gap-2">
+                                            <View className={isClinicalItem ? 'rounded-full bg-blue-50 px-2 py-1' : 'rounded-full bg-slate-100 px-2 py-1'}>
+                                              <Text className={isClinicalItem ? 'text-xs font-extrabold text-blue-700' : 'text-xs font-extrabold text-slate-700'}>{badgeLabel}</Text>
+                                            </View>
+                                            {subtitle ? <Text className="text-xs font-semibold text-slate-500" numberOfLines={1}>{subtitle}</Text> : null}
+                                          </View>
+                                        ) : null}
                                       </Pressable>
-                                    ) : null}
-                                  </View>
-                                </View>
-                              );
-                            })}
-                          </View>
-                        ) : null}
+
+                                      <Text className="text-right font-semibold text-slate-700" style={{ width: typeColumnWidth }}>{isFolder ? t('records.itemType.folder') : t('records.itemType.file')}</Text>
+                                      {showDateColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: dateColumnWidth }} numberOfLines={1}>{dateLabel}</Text> : null}
+                                      {showSizeColumn ? <Text className="text-right font-semibold text-slate-700" style={{ width: sizeColumnWidth }}>{isFolder ? '' : recordsService.formatFileSize(item.size)}</Text> : null}
+                                      {showSharedColumn ? (
+                                        <Text className="text-right font-semibold text-slate-600" style={{ width: sharedColumnWidth }} numberOfLines={1}>
+                                          {isSharedWithMe ? (item.shared_by_name || '') : isSharedByMe ? (item.shared_with_name || '') : ''}
+                                        </Text>
+                                      ) : null}
+
+                                      <View className={isCompactTable ? 'flex-row justify-end gap-2' : 'flex-row justify-end gap-3'} style={{ width: actionsColumnWidth }}>
+                                        <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => onOpenItem(item)}>
+                                          <FontAwesome name="external-link" size={14} color="#0f172a" />
+                                        </Pressable>
+                                        {canEditDeleteItems ? (
+                                          <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-slate-100' : 'h-9 w-9 items-center justify-center rounded-xl bg-slate-100'} onPress={() => onRenameSingle(item)}>
+                                            <FontAwesome name="pencil" size={14} color="#0f172a" />
+                                          </Pressable>
+                                        ) : null}
+                                        {canEditDeleteItems ? (
+                                          <Pressable className={isCompactTable ? 'h-8 w-8 items-center justify-center rounded-xl bg-red-50' : 'h-9 w-9 items-center justify-center rounded-xl bg-red-50'} onPress={() => onDeleteSingle(item)}>
+                                            <FontAwesome name="trash" size={14} color="#dc2626" />
+                                          </Pressable>
+                                        ) : null}
+                                      </View>
+                                    </View>
+                                  );
+                                }
+                              })()}
+                            </View>
+                          ) : null}
                       </View>
                     );
                   })}
@@ -1424,7 +1754,11 @@ export default function RecordsWebScreen() {
 
               <View className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-4">
                 <View className="flex-row items-center justify-between">
-                  <Text className="text-xs font-extrabold text-slate-500">{t('records.selectedDocuments')}</Text>
+                  <Text className="text-xs font-extrabold text-slate-500">
+                    {clinicalUploadRequiresBodyPart
+                      ? t('records.scanImages', { defaultValue: 'Scan / DICOM Images' })
+                      : t('records.selectedDocuments')}
+                  </Text>
                   <Pressable
                     className="rounded-xl bg-slate-900 px-4 py-3"
                     onPress={async () => {
@@ -1459,6 +1793,41 @@ export default function RecordsWebScreen() {
                 )}
               </View>
 
+              {clinicalUploadRequiresBodyPart ? (
+                <View className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-4">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-xs font-extrabold text-slate-500">
+                      {t('records.optionalReport', { defaultValue: 'Optional Clinical Report' })}
+                    </Text>
+                    <Pressable
+                      className="rounded-xl bg-slate-900 px-4 py-3"
+                      onPress={async () => {
+                        const result = await DocumentPicker.getDocumentAsync({ multiple: false, copyToCacheDirectory: true });
+                        if (result.canceled) return;
+                        const assets = result.assets || [];
+                        if (assets.length === 0) return;
+                        setClinicalUploadReportFile(assets[0]);
+                      }}
+                    >
+                      <Text className="font-bold text-white">{t('records.chooseReport', { defaultValue: 'Choose Report' })}</Text>
+                    </Pressable>
+                  </View>
+
+                  {clinicalUploadReportFile ? (
+                    <View className="mt-2">
+                      <Text className="text-sm font-semibold text-slate-700" numberOfLines={1}>
+                        {String(clinicalUploadReportFile.name || clinicalUploadReportFile.uri)}
+                      </Text>
+                      <Pressable className="mt-3 self-start rounded-xl bg-slate-200 px-3 py-2" onPress={() => setClinicalUploadReportFile(null)}>
+                        <Text className="font-bold text-slate-900">{t('records.clearFiles')}</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Text className="mt-2 text-sm font-semibold text-slate-500">{t('records.noFilesSelected')}</Text>
+                  )}
+                </View>
+              ) : null}
+
               <Pressable
                 className={!clinicalUploadPatientId || !clinicalUploadCategory || clinicalUploadFiles.length === 0 || (clinicalUploadRequiresBodyPart && !clinicalBodyPart) || clinicalUploadSending ? 'mt-4 rounded-xl bg-slate-300 px-4 py-3' : 'mt-4 rounded-xl bg-slate-900 px-4 py-3'}
                 disabled={!clinicalUploadPatientId || !clinicalUploadCategory || clinicalUploadFiles.length === 0 || (clinicalUploadRequiresBodyPart && !clinicalBodyPart) || clinicalUploadSending}
@@ -1466,19 +1835,19 @@ export default function RecordsWebScreen() {
                   setClinicalUploadSending(true);
                   try {
                     const folderName = (clinicalFolderName || '').trim() || computedClinicalFolderName;
-                    for (const a of clinicalUploadFiles) {
-                      await recordsService.uploadClinicalDocument({
-                        file: a,
-                        patientId: clinicalUploadPatientId,
-                        category: clinicalUploadCategory,
-                        folderName,
-                        bodyPart: clinicalUploadRequiresBodyPart ? (clinicalBodyPart || null) : null,
-                        studyDate: (clinicalStudyDate || '').trim() || null,
-                      });
-                    }
+                    await recordsService.uploadClinicalDocument({
+                      files: clinicalUploadFiles,
+                      reportFile: clinicalUploadReportFile,
+                      patientId: clinicalUploadPatientId,
+                      category: clinicalUploadCategory,
+                      folderName,
+                      bodyPart: clinicalUploadRequiresBodyPart ? (clinicalBodyPart || null) : null,
+                      studyDate: (clinicalStudyDate || '').trim() || null,
+                    });
 
                     setClinicalUploadOpen(false);
                     setClinicalUploadFiles([]);
+                    setClinicalUploadReportFile(null);
                     setClinicalFolderName('');
                     setClinicalUploadPatientId('');
                     setClinicalUploadCategory('');
@@ -1622,6 +1991,272 @@ export default function RecordsWebScreen() {
                 <Text className="text-center font-bold text-white">{t('records.consent.refresh')}</Text>
               </Pressable>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={dicomViewerOpen} animationType="slide" onRequestClose={() => setDicomViewerOpen(false)}>
+        <View className="flex-1 bg-black px-5 pt-12">
+          {/* Header */}
+          <View className="flex-row items-center justify-between border-b border-zinc-800 pb-3" style={{ flexDirection: isRTL ? 'row-reverse' : 'row' }}>
+            <View className="flex-1">
+              <Text className="text-xl font-extrabold text-white">
+                {dicomTargetItem?.category
+                  ? `${t(`records.clinicalCategories.${dicomTargetItem.category}` as any, { defaultValue: String(dicomTargetItem.category).replace('IMAGING_', '') })} ${t('records.scan', { defaultValue: 'SCAN' })}`
+                  : t('records.diagnosticImaging', { defaultValue: 'DIAGNOSTIC IMAGING' })}
+              </Text>
+              <Text className="mt-0.5 text-xs font-semibold text-zinc-400">
+                {dicomTargetItem?.doctor_name ? `${t('records.doctor')}: ${dicomTargetItem.doctor_name}` : ''}
+              </Text>
+            </View>
+            <Pressable className="rounded-xl bg-zinc-800 px-4 py-2" onPress={() => setDicomViewerOpen(false)}>
+              <Text className="font-bold text-white">{t('chatbot.close', { defaultValue: 'Close' })}</Text>
+            </Pressable>
+          </View>
+
+          {/* Metadata Grid */}
+          <View className="mt-3 flex-row flex-wrap gap-2 rounded-xl bg-zinc-900 p-3">
+            <View style={{ width: '48%' }}>
+              <Text className="text-[10px] font-bold text-zinc-500 uppercase">{t('records.patient', { defaultValue: 'Patient' })}</Text>
+              <Text className="text-xs font-bold text-zinc-300" numberOfLines={1}>
+                {(() => {
+                  const match = clinicalEligiblePatients.find((p) => p.id === dicomTargetItem?.patient_id);
+                  if (match) return getEligibleUserDisplayName(match);
+                  return user?.userType === 'patient' ? t('records.me', { defaultValue: 'Me' }) : t('records.patient', { defaultValue: 'Patient' });
+                })()}
+              </Text>
+            </View>
+            <View style={{ width: '48%' }}>
+              <Text className="text-[10px] font-bold text-zinc-500 uppercase">{t('records.studyDate', { defaultValue: 'Study Date' })}</Text>
+              <Text className="text-xs font-bold text-zinc-300">
+                {dicomTargetItem?.study_date ? new Date(dicomTargetItem.study_date).toLocaleDateString() : '—'}
+              </Text>
+            </View>
+            <View style={{ width: '48%' }}>
+              <Text className="text-[10px] font-bold text-zinc-500 uppercase">{t('records.bodyPart.title', { defaultValue: 'Body Part' })}</Text>
+              <Text className="text-xs font-bold text-emerald-500">
+                {dicomTargetItem?.body_part
+                  ? t(`records.bodyParts.${dicomTargetItem.body_part.toLowerCase()}` as any, { defaultValue: dicomTargetItem.body_part })
+                  : t('records.unspecified', { defaultValue: 'UNSPECIFIED' })}
+              </Text>
+            </View>
+            <View style={{ width: '48%' }}>
+              <Text className="text-[10px] font-bold text-zinc-500 uppercase">{t('records.fileCount', { defaultValue: 'Scan Slices' })}</Text>
+              <Text className="text-xs font-bold text-zinc-300">
+                {dicomImageFiles.length || 1}
+              </Text>
+            </View>
+          </View>
+
+          {/* Slicing Canvas / Simulator View */}
+          <View className="relative mt-4 flex-1 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-950 overflow-hidden">
+            {/* HUD Scan Overlays */}
+            <View className="absolute right-4 top-4 z-10 items-end">
+              <Text className="font-mono text-[10px] text-zinc-500">L</Text>
+              <Text className="font-mono text-xs text-zinc-400 font-bold">{t('records.zoomLabel', { defaultValue: 'Zoom' })}: {dicomZoom}%</Text>
+            </View>
+            <View className="absolute bottom-4 left-4 z-10">
+              <Text className="font-mono text-xs text-zinc-400 font-bold">{t('records.sliceLabel', { defaultValue: 'Slice' })}: {dicomSlice} / {dicomImageFiles.length || 1}</Text>
+            </View>
+
+            {/* Preloading overlay */}
+            {dicomPreloading && (
+              <View className="absolute inset-0 z-20 items-center justify-center bg-zinc-950/90">
+                <ActivityIndicator size="large" color="#10b981" />
+                <Text className="mt-3 text-sm font-bold text-emerald-400">
+                  {t('records.loadingSlices', { defaultValue: 'Loading slices…' })}
+                </Text>
+              </View>
+            )}
+
+            {/* Diagnostic Scanner View */}
+            <div
+              className="flex items-center justify-center"
+              style={{
+                width: 250,
+                height: 250,
+                position: 'relative',
+                cursor: dicomZoom > 100 && !dicomPreloading ? 'grab' : 'default',
+              }}
+              onWheel={(e) => {
+                e.preventDefault();
+                if (dicomPreloading || dicomImageFiles.length <= 1) return;
+                if (e.deltaY > 0) {
+                  setDicomSlice((prev) => Math.min(dicomImageFiles.length, prev + 1));
+                } else {
+                  setDicomSlice((prev) => Math.max(1, prev - 1));
+                }
+              }}
+              onMouseDown={(e) => {
+                if (dicomPreloading || dicomZoom <= 100) return;
+                dragState.current = {
+                  dragging: true,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  panX: dicomPanX,
+                  panY: dicomPanY,
+                };
+                document.body.style.cursor = 'grabbing';
+              }}
+            >
+              {dicomImageLoading ? (
+                <ActivityIndicator size="large" color="#10b981" />
+              ) : dicomImageUrl ? (
+                <div
+                  className="items-center justify-center relative"
+                  style={{
+                    width: 210,
+                    height: 210,
+                    transform: `translate(${dicomPanX}px, ${dicomPanY}px) scale(${dicomZoom / 100})`,
+                  }}
+                >
+                  <img
+                    src={dicomImageUrl}
+                    className="h-full w-full opacity-90"
+                    draggable={false}
+                    style={{
+                      objectFit: 'cover',
+                      filter: `brightness(${dicomBrightness / 100}) contrast(${dicomContrast / 100})`,
+                      userSelect: 'none',
+                    }}
+                  />
+                </div>
+              ) : (
+                <FontAwesome name="stethoscope" size={100} color="#065f46" style={{ opacity: 0.15 }} />
+              )}
+            </div>
+          </View>
+
+          {/* Adjustments & Interactive Controls Grid */}
+          <View className="mt-4 gap-3 bg-zinc-900/60 p-4 rounded-2xl">
+            {/* Slice Selection Scroller if multiple scan files are present */}
+            {dicomImageFiles.length > 1 ? (
+              <View>
+                <View className="flex-row justify-between mb-1">
+                  <Text className="text-xs font-bold text-zinc-400 uppercase">{t('records.scrollingSlice', { defaultValue: 'Study Slice' })}</Text>
+                  <Text className="text-xs font-bold text-emerald-500 font-mono">{dicomSlice} / {dicomImageFiles.length}</Text>
+                </View>
+                <View className="flex-row items-center gap-3">
+                  <Pressable 
+                    className="h-8 w-8 items-center justify-center rounded-lg bg-zinc-800 active:bg-zinc-700" 
+                    onPress={() => setDicomSlice((prev) => Math.max(1, prev - 1))}
+                  >
+                    <FontAwesome name="minus" size={12} color="#fff" />
+                  </Pressable>
+                  <div
+                    className="flex-1 h-2 rounded-full bg-zinc-800 overflow-hidden relative flex items-center cursor-pointer"
+                    onClick={(e) => {
+                      const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+                      const x = e.clientX - rect.left;
+                      const pct = Math.max(0, Math.min(1, x / rect.width));
+                      const newSlice = Math.max(1, Math.min(dicomImageFiles.length, Math.round(pct * dicomImageFiles.length)));
+                      setDicomSlice(newSlice);
+                    }}
+                  >
+                    <div
+                      className="h-2 bg-emerald-500 rounded-full"
+                      style={{ width: `${(dicomSlice / dicomImageFiles.length) * 100}%` }}
+                    />
+                  </div>
+                  <Pressable 
+                    className="h-8 w-8 items-center justify-center rounded-lg bg-zinc-800 active:bg-zinc-700" 
+                    onPress={() => setDicomSlice((prev) => Math.min(dicomImageFiles.length, prev + 1))}
+                  >
+                    <FontAwesome name="plus" size={12} color="#fff" />
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Brightness, Contrast & Zoom Sliders */}
+            <View className="flex-row gap-4">
+              <View className="flex-1">
+                <Text className="text-[10px] font-bold text-zinc-500 uppercase mb-1">{t('records.brightness', { defaultValue: 'Brightness' })}</Text>
+                <View className="flex-row items-center justify-between bg-zinc-800/80 px-2 py-1.5 rounded-xl">
+                  <Pressable onPress={() => setDicomBrightness((prev) => Math.max(20, prev - 10))}><FontAwesome name="sun-o" size={12} color="#94a3b8" /></Pressable>
+                  <Text className="font-mono text-[10px] text-zinc-300">{dicomBrightness}%</Text>
+                  <Pressable onPress={() => setDicomBrightness((prev) => Math.min(300, prev + 10))}><FontAwesome name="sun-o" size={12} color="#fff" /></Pressable>
+                </View>
+              </View>
+
+              <View className="flex-1">
+                <Text className="text-[10px] font-bold text-zinc-500 uppercase mb-1">{t('records.contrast', { defaultValue: 'Contrast' })}</Text>
+                <View className="flex-row items-center justify-between bg-zinc-800/80 px-2 py-1.5 rounded-xl">
+                  <Pressable onPress={() => setDicomContrast((prev) => Math.max(20, prev - 10))}><FontAwesome name="adjust" size={12} color="#94a3b8" /></Pressable>
+                  <Text className="font-mono text-[10px] text-zinc-300">{dicomContrast}%</Text>
+                  <Pressable onPress={() => setDicomContrast((prev) => Math.min(300, prev + 10))}><FontAwesome name="adjust" size={12} color="#fff" /></Pressable>
+                </View>
+              </View>
+
+              <View className="flex-1">
+                <Text className="text-[10px] font-bold text-zinc-500 uppercase mb-1">{t('records.zoom', { defaultValue: 'Zoom' })}</Text>
+                <View className="flex-row items-center justify-between bg-zinc-800/80 px-2 py-1.5 rounded-xl">
+                  <Pressable onPress={() => setDicomZoom((prev) => Math.max(25, prev - 25))}><FontAwesome name="search-minus" size={12} color="#94a3b8" /></Pressable>
+                  <Text className="font-mono text-[10px] text-zinc-300">{dicomZoom}%</Text>
+                  <Pressable onPress={() => setDicomZoom((prev) => Math.min(400, prev + 25))}><FontAwesome name="search-plus" size={12} color="#fff" /></Pressable>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* Quick Study Actions (View Report / Download DCM) */}
+          <View className="mt-4 gap-3 border-t border-zinc-800 pt-4 pb-6">
+            {dicomReportFile ? (
+              <Pressable
+                className="flex-row items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3 active:bg-emerald-500"
+                onPress={async () => {
+                  if (!dicomReportFile) return;
+                  try {
+                    const res = await recordsService.downloadFileBinary(dicomReportFile.folder_id);
+                    const mime = res.filename.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream';
+                    const blob = new Blob([res.bytes], { type: mime });
+                    const url = window.URL.createObjectURL(blob);
+                    window.open(url, '_blank');
+                    window.setTimeout(() => window.URL.revokeObjectURL(url), 30_000);
+                  } catch (e) {
+                    Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric')));
+                  }
+                }}
+              >
+                <FontAwesome name="file-text" size={16} color="#fff" />
+                <Text className="font-bold text-white text-sm">
+                  {t('records.showStudyReport', { defaultValue: 'Show Attached Clinical Report' })}
+                </Text>
+              </Pressable>
+            ) : (
+              <View className="rounded-2xl border border-zinc-800 border-dashed py-3 px-4 items-center">
+                <Text className="text-zinc-500 text-xs font-semibold">
+                  {t('records.noStudyReport', { defaultValue: 'No attached report for this study' })}
+                </Text>
+              </View>
+            )}
+
+            <Pressable
+              className="flex-row items-center justify-center gap-2 rounded-2xl bg-zinc-800 py-3 active:bg-zinc-700"
+              onPress={async () => {
+                const ids = dicomStudyFiles.map((f) => f.folder_id);
+                if (ids.length === 0) return;
+                try {
+                  const res = await recordsService.downloadMultipleFilesBinary({ fileIds: ids, folderName: dicomTargetItem?.name || 'study' });
+                  const blob = new Blob([res.bytes], { type: 'application/zip' });
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = res.filename || 'study.zip';
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  window.setTimeout(() => window.URL.revokeObjectURL(url), 30_000);
+                } catch (e) {
+                  Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric')));
+                }
+              }}
+            >
+              <FontAwesome name="download" size={14} color="#fff" />
+              <Text className="font-bold text-white text-xs">
+                {t('records.downloadStudy', { defaultValue: 'Download Study Files (.ZIP)' })}
+              </Text>
+            </Pressable>
           </View>
         </View>
       </Modal>
