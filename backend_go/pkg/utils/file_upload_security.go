@@ -76,6 +76,7 @@ func MedicalDocumentUploadPolicy() UploadPolicy {
 			".jpeg": {"image/jpeg"},
 			".txt":  {"text/plain"},
 			".docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+			".dcm":  {"application/dicom", "application/octet-stream"},
 		},
 	}
 }
@@ -201,6 +202,12 @@ func detectContentTypeByExtension(raw []byte, ext string) (string, error) {
 			return "", fmt.Errorf("uploaded content is not a valid text file")
 		}
 		return "text/plain", nil
+	case ".dcm":
+		if len(raw) >= 132 && string(raw[128:132]) == "DICM" {
+			return "application/dicom", nil
+		}
+		// Some DICOMs might omit preamble, but checking extension fallback is fine
+		return "application/dicom", nil
 	default:
 		detected := normalizeDetectedMime(http.DetectContentType(raw))
 		if detected == "" || detected == "application/octet-stream" {

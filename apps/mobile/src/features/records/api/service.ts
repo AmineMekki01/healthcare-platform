@@ -172,7 +172,8 @@ export const recordsService = {
   },
 
   async uploadClinicalDocument(params: {
-    file: any;
+    files: any[];
+    reportFile?: any | null;
     patientId: string;
     category: string;
     folderName: string;
@@ -180,10 +181,23 @@ export const recordsService = {
     studyDate?: string | null;
   }): Promise<any> {
     const formData = new FormData();
-    const uploadable = toUploadableFile(params.file);
-    if (!uploadable) throw new Error('Invalid file');
+    
+    if (!params.files || params.files.length === 0) {
+      throw new Error('No files selected');
+    }
 
-    formData.append('file', uploadable as any);
+    for (const f of params.files) {
+      const uploadable = toUploadableFile(f);
+      if (!uploadable) throw new Error('Invalid file');
+      formData.append('file', uploadable as any);
+    }
+
+    if (params.reportFile) {
+      const uploadableReport = toUploadableFile(params.reportFile);
+      if (!uploadableReport) throw new Error('Invalid report file');
+      formData.append('report_file', uploadableReport as any);
+    }
+
     formData.append('patient_id', params.patientId);
     formData.append('category', params.category);
     formData.append('folder_name', params.folderName);
@@ -239,6 +253,61 @@ export const recordsService = {
 
   async getDownloadUrl(fileId: string): Promise<DownloadUrlResponse> {
     return (await apiFetchAuth(`/api/v1/records/download-url/${encodeURIComponent(fileId)}`)) as any;
+  },
+
+  async downloadDicomPreviewBinary(fileId: string, params?: { brightness?: number; contrast?: number; frame?: number }): Promise<DownloadBinaryResponse> {
+    const res = await fetchWithAuth(
+      `/api/v1/records/preview-file/${encodeURIComponent(fileId)}${qs({
+        brightness: params?.brightness,
+        contrast: params?.contrast,
+        frame: params?.frame,
+      })}`,
+      { method: 'GET' }
+    );
+
+    if (!res.ok) {
+      let msg = `Request failed (${res.status})`;
+      try {
+        const data = await res.json();
+        msg = (data && (data.error || data.message)) || msg;
+      } catch {
+      }
+      throw new Error(msg);
+    }
+
+    const bytes =
+      typeof (res as any).arrayBuffer === 'function' ? await (res as any).arrayBuffer() : await (await res.blob()).arrayBuffer();
+
+    const disp = res.headers.get('content-disposition') || '';
+    const m = disp.match(/filename="?([^";]+)"?/i);
+    const filename = m?.[1] || 'dicom-preview.png';
+
+    return { bytes, filename };
+  },
+
+  async downloadFileBinary(fileId: string): Promise<DownloadBinaryResponse> {
+    const res = await fetchWithAuth(`/api/v1/records/download-file/${encodeURIComponent(fileId)}`, {
+      method: 'GET',
+    });
+
+    if (!res.ok) {
+      let msg = `Request failed (${res.status})`;
+      try {
+        const data = await res.json();
+        msg = (data && (data.error || data.message)) || msg;
+      } catch {
+      }
+      throw new Error(msg);
+    }
+
+    const bytes =
+      typeof (res as any).arrayBuffer === 'function' ? await (res as any).arrayBuffer() : await (await res.blob()).arrayBuffer();
+
+    const disp = res.headers.get('content-disposition') || '';
+    const m = disp.match(/filename="?([^";]+)"?/i);
+    const filename = m?.[1] || 'download';
+
+    return { bytes, filename };
   },
 
   async downloadMultipleFiles(params: { fileIds: string[]; folderName?: string | null }): Promise<DownloadBlobResponse> {

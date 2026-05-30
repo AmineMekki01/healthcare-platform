@@ -7,7 +7,37 @@ const fromEnv = (key: string): string | undefined => {
   return (process.env as any)?.[key] ?? extra?.[key];
 };
 
-export const API_BASE_URL = String(fromEnv('EXPO_PUBLIC_API_BASE_URL'))
+const getConfiguredApiBaseUrl = (): string => String(fromEnv('EXPO_PUBLIC_API_BASE_URL') || '').trim();
+
+const isLoopbackHost = (hostname: string): boolean => {
+  const normalized = String(hostname || '').trim().toLowerCase();
+  return normalized === 'localhost' || normalized === '127.0.0.1';
+};
+
+const resolveWebApiBaseUrl = (configuredBaseUrl: string): string => {
+  if (typeof window === 'undefined' || !window.location?.hostname) {
+    return configuredBaseUrl;
+  }
+
+  if (!configuredBaseUrl) {
+    return configuredBaseUrl;
+  }
+
+  try {
+    const parsed = new URL(configuredBaseUrl);
+    if (!isLoopbackHost(parsed.hostname)) {
+      return configuredBaseUrl.replace(/\/+$/, '');
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    const port = parsed.port || '3001';
+    return `${protocol}//${window.location.hostname}${port ? `:${port}` : ''}`;
+  } catch {
+    return configuredBaseUrl;
+  }
+};
+
+export const API_BASE_URL = getConfiguredApiBaseUrl();
 
 const isProductionEnv = (): boolean => {
   const raw = fromEnv('EXPO_PUBLIC_APP_ENV') || fromEnv('APP_ENV');
@@ -16,7 +46,7 @@ const isProductionEnv = (): boolean => {
 
 const API_BASE_URL_STORAGE_KEY = 'api.baseUrl';
 
-let apiBaseUrl = API_BASE_URL;
+let apiBaseUrl = typeof window !== 'undefined' ? resolveWebApiBaseUrl(API_BASE_URL) : API_BASE_URL;
 
 export const getApiBaseUrl = (): string => apiBaseUrl;
 
@@ -56,7 +86,7 @@ export const initApiBaseUrl = async (): Promise<void> => {
   }
 
   if (!canOverrideApiBaseUrl()) {
-    apiBaseUrl = API_BASE_URL;
+    apiBaseUrl = typeof window !== 'undefined' ? resolveWebApiBaseUrl(API_BASE_URL) : API_BASE_URL;
     await storage.removeItem(API_BASE_URL_STORAGE_KEY);
     return;
   }

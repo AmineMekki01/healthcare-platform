@@ -55,6 +55,8 @@ type FileFolder struct {
 	UploadedByUserID *string    `json:"uploaded_by_user_id,omitempty"`
 	UploadedByRole   *string    `json:"uploaded_by_role,omitempty"`
 	IncludedInRAG    bool       `json:"included_in_rag"`
+	StudyID          *string    `json:"study_id,omitempty"`
+	IsStudyReport    bool       `json:"is_study_report"`
 }
 
 func (c Category) GetDisplayName() string {
