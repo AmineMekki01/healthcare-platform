@@ -80,5 +80,22 @@ export type MedicalRecordConsent = {
   doctorId: string;
   doctor: string;
   email?: string;
+  requestedAt?: any;
   grantedAt?: any;
+  revokedAt?: any;
+  deniedAt?: any;
+  requestedBy?: 'patient' | 'doctor';
+  status?: 'pending' | 'granted' | 'denied' | 'revoked';
+};
+
+export type ConsentRequest = {
+  patientId: string;
+  patient: string;
+  email?: string;
+  requestedAt?: any;
+  grantedAt?: any;
+  revokedAt?: any;
+  deniedAt?: any;
+  requestedBy?: 'patient' | 'doctor';
+  status?: 'pending' | 'granted' | 'denied' | 'revoked';
 };

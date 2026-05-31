@@ -115,7 +115,7 @@ func (h *MedicalRecordsHandler) hasActiveConsent(patientID, doctorID string) (bo
 		`SELECT EXISTS(
 			SELECT 1
 			FROM medical_record_consents
-			WHERE patient_id = $1 AND doctor_id = $2 AND revoked_at IS NULL
+			WHERE patient_id = $1 AND doctor_id = $2 AND granted_at IS NOT NULL AND revoked_at IS NULL
 		)`,
 		patientID,
 		doctorID,

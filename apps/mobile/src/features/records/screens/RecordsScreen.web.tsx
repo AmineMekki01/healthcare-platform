@@ -290,8 +290,11 @@ export default function RecordsWebScreen() {
   const [consentLoading, setConsentLoading] = useState(false);
   const [consentDoctors, setConsentDoctors] = useState<EligibleUser[]>([]);
   const [consentMy, setConsentMy] = useState<MedicalRecordConsent[]>([]);
+  const [consentRequests, setConsentRequests] = useState<any[]>([]);
+  const [consentEligiblePatients, setConsentEligiblePatients] = useState<EligibleUser[]>([]);
   const [consentSearch, setConsentSearch] = useState('');
   const [consentSavingDoctorId, setConsentSavingDoctorId] = useState<string>('');
+  const [consentSavingPatientId, setConsentSavingPatientId] = useState<string>('');
 
   const canUseRecords = Boolean(user?.userId);
 
@@ -480,12 +483,17 @@ export default function RecordsWebScreen() {
   }, [canUseRecords, clinicalBrowseCategory, clinicalBrowseMode, clinicalBrowsePatientId, currentFolderId, isSharedByMe, isSharedWithMe, section, t, user?.userId, userType]);
 
   const refreshConsentData = useCallback(async () => {
-    if (userType !== 'patient') return;
     setConsentLoading(true);
     try {
-      const [docs, mine] = await Promise.all([recordsService.getEligibleDoctorsForConsent(), recordsService.getMyMedicalRecordConsents()]);
-      setConsentDoctors(Array.isArray(docs) ? docs : []);
-      setConsentMy(Array.isArray(mine) ? mine : []);
+      if (userType === 'patient') {
+        const [docs, mine] = await Promise.all([recordsService.getEligibleDoctorsForConsent(), recordsService.getMyMedicalRecordConsents()]);
+        setConsentDoctors(Array.isArray(docs) ? docs : []);
+        setConsentMy(Array.isArray(mine) ? mine : []);
+      } else if (userType === 'doctor' || userType === 'receptionist') {
+        const [patients, requests] = await Promise.all([recordsService.getEligiblePatients(), recordsService.getMyMedicalRecordConsentRequests()]);
+        setConsentEligiblePatients(Array.isArray(patients) ? patients : []);
+        setConsentRequests(Array.isArray(requests) ? requests : []);
+      }
     } catch (e) {
       Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric')));
     } finally {
@@ -1126,11 +1134,9 @@ export default function RecordsWebScreen() {
                     </View>
                   ) : null}
 
-                  {userType === 'patient' ? (
-                    <Pressable className="rounded-xl bg-[#312E81] px-4 py-3" onPress={openConsentModal}>
-                      <Text className="font-bold text-white">{t('records.consent.title')}</Text>
-                    </Pressable>
-                  ) : null}
+                  <Pressable className="rounded-xl bg-[#312E81] px-4 py-3" onPress={openConsentModal}>
+                    <Text className="font-bold text-white">{t('records.consent.title')}</Text>
+                  </Pressable>
 
                   {userType === 'receptionist' ? (
                     <Pressable
@@ -1949,59 +1955,154 @@ export default function RecordsWebScreen() {
               </Pressable>
             </View>
 
-            <TextInput
-              className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-base"
-              placeholder={t('records.consent.searchPlaceholder')}
-              value={consentSearch}
-              onChangeText={setConsentSearch}
-              style={{ textAlign: isRTL ? 'right' : 'left' }}
-            />
+            {userType === 'patient' ? (
+              <>
+                <TextInput
+                  className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-base"
+                  placeholder={t('records.consent.searchPlaceholder')}
+                  value={consentSearch}
+                  onChangeText={setConsentSearch}
+                  style={{ textAlign: isRTL ? 'right' : 'left' }}
+                />
 
-            <ScrollView className="mt-4 max-h-96 rounded-2xl border border-slate-200 bg-white">
-              <View className="p-3">
-                {(() => {
-                  const granted = new Set((consentMy || []).map((c) => c.doctorId));
-                  const q = consentSearch.trim().toLowerCase();
-                  const rows = (consentDoctors || []).filter((d) => !q || d.name.toLowerCase().includes(q) || (d.email || '').toLowerCase().includes(q));
-                  if (rows.length === 0) {
-                    return <Text className="px-2 py-3 text-sm font-semibold text-slate-500">{consentLoading ? t('auth.signingIn') : t('records.empty')}</Text>;
-                  }
-
-                  return rows.map((d) => {
-                    const has = granted.has(d.id);
-                    const saving = consentSavingDoctorId === d.id;
-                    return (
-                      <View key={d.id} className="mb-2 flex-row items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
-                        <View className="flex-1 pr-4">
-                          <Text className="font-extrabold text-slate-900" numberOfLines={1}>{d.name}</Text>
-                          {d.email ? <Text className="mt-1 text-xs font-semibold text-slate-600" numberOfLines={1}>{d.email}</Text> : null}
+                <ScrollView className="mt-4 max-h-96 rounded-2xl border border-slate-200 bg-white">
+                  <View className="p-3">
+                    {/* Pending Requests */}
+                    {(() => {
+                      const pending = (consentMy || []).filter((c) => c.status === 'pending');
+                      if (pending.length === 0) return null;
+                      return (
+                        <View className="mb-4">
+                          <Text className="mb-2 text-sm font-extrabold text-slate-900">{t('records.consent.pendingRequests', { defaultValue: 'Pending Requests' })}</Text>
+                          {pending.map((item) => {
+                            const saving = consentSavingDoctorId === item.doctorId;
+                            return (
+                              <View key={item.doctorId} className="mb-2 flex-row items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                                <View className="flex-1 pr-4">
+                                  <Text className="font-extrabold text-slate-900" numberOfLines={1}>{item.doctor}</Text>
+                                  {item.email ? <Text className="mt-1 text-xs font-semibold text-slate-600" numberOfLines={1}>{item.email}</Text> : null}
+                                </View>
+                                <View className="flex-row gap-2">
+                                  <Pressable className="rounded-xl bg-red-50 px-3 py-2" disabled={saving} onPress={async () => { setConsentSavingDoctorId(item.doctorId); try { await recordsService.respondToMedicalRecordConsentRequest(item.doctorId, 'deny'); await refreshConsentData(); } catch (e) { Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric'))); } finally { setConsentSavingDoctorId(''); } }}>
+                                    <Text className="font-bold text-red-700">{t('records.consent.deny', { defaultValue: 'Deny' })}</Text>
+                                  </Pressable>
+                                  <Pressable className="rounded-xl bg-slate-900 px-3 py-2" disabled={saving} onPress={async () => { setConsentSavingDoctorId(item.doctorId); try { await recordsService.respondToMedicalRecordConsentRequest(item.doctorId, 'approve'); await refreshConsentData(); } catch (e) { Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric'))); } finally { setConsentSavingDoctorId(''); } }}>
+                                    <Text className="font-bold text-white">{t('records.consent.approve', { defaultValue: 'Approve' })}</Text>
+                                  </Pressable>
+                                </View>
+                              </View>
+                            );
+                          })}
                         </View>
-                        <Pressable
-                          className={has ? 'rounded-xl bg-red-50 px-4 py-3' : 'rounded-xl bg-slate-900 px-4 py-3'}
-                          disabled={saving}
-                          onPress={async () => {
-                            setConsentSavingDoctorId(d.id);
-                            try {
-                              if (has) await recordsService.revokeMedicalRecordConsent(d.id);
-                              else await recordsService.grantMedicalRecordConsent(d.id);
-                              await refreshConsentData();
-                            } catch (e) {
-                              Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric')));
-                            } finally {
-                              setConsentSavingDoctorId('');
-                            }
-                          }}
-                        >
-                          <Text className={has ? 'font-bold text-red-700' : 'font-bold text-white'}>
-                            {saving ? t('records.consent.saving') : has ? t('records.consent.revoke') : t('records.consent.grant')}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    );
-                  });
-                })()}
-              </View>
-            </ScrollView>
+                      );
+                    })()}
+
+                    {/* Active Access */}
+                    {(() => {
+                      const active = (consentMy || []).filter((c) => c.status === 'granted');
+                      if (active.length === 0) return null;
+                      return (
+                        <View className="mb-4">
+                          <Text className="mb-2 text-sm font-extrabold text-slate-900">{t('records.consent.activeAccess', { defaultValue: 'Active Access' })}</Text>
+                          {active.map((item) => {
+                            const saving = consentSavingDoctorId === item.doctorId;
+                            return (
+                              <View key={item.doctorId} className="mb-2 flex-row items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                                <View className="flex-1 pr-4">
+                                  <Text className="font-extrabold text-slate-900" numberOfLines={1}>{item.doctor}</Text>
+                                  {item.email ? <Text className="mt-1 text-xs font-semibold text-slate-600" numberOfLines={1}>{item.email}</Text> : null}
+                                </View>
+                                <Pressable className="rounded-xl bg-red-50 px-4 py-3" disabled={saving} onPress={async () => { setConsentSavingDoctorId(item.doctorId); try { await recordsService.revokeMedicalRecordConsent(item.doctorId); await refreshConsentData(); } catch (e) { Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric'))); } finally { setConsentSavingDoctorId(''); } }}>
+                                  <Text className="font-bold text-red-700">{saving ? t('records.consent.saving') : t('records.consent.revoke')}</Text>
+                                </Pressable>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      );
+                    })()}
+
+                    {/* Grant to New Doctor */}
+                    <View className="mb-4">
+                      <Text className="mb-2 text-sm font-extrabold text-slate-900">{t('records.consent.grantAccess', { defaultValue: 'Grant Access' })}</Text>
+                      {(() => {
+                        const q = consentSearch.trim().toLowerCase();
+                        const rows = (consentDoctors || []).filter((d) => !q || d.name.toLowerCase().includes(q) || (d.email || '').toLowerCase().includes(q));
+                        if (rows.length === 0) {
+                          return <Text className="px-2 py-3 text-sm font-semibold text-slate-500">{consentLoading ? t('auth.signingIn') : t('records.empty')}</Text>;
+                        }
+                        return rows.map((d) => {
+                          const already = (consentMy || []).find((c) => c.doctorId === d.id);
+                          const has = already?.status === 'granted' || already?.status === 'pending';
+                          if (has) return null;
+                          const saving = consentSavingDoctorId === d.id;
+                          return (
+                            <View key={d.id} className="mb-2 flex-row items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                              <View className="flex-1 pr-4">
+                                <Text className="font-extrabold text-slate-900" numberOfLines={1}>{d.name}</Text>
+                                {d.email ? <Text className="mt-1 text-xs font-semibold text-slate-600" numberOfLines={1}>{d.email}</Text> : null}
+                              </View>
+                              <Pressable className="rounded-xl bg-slate-900 px-4 py-3" disabled={saving} onPress={async () => { setConsentSavingDoctorId(d.id); try { await recordsService.grantMedicalRecordConsent(d.id); await refreshConsentData(); } catch (e) { Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric'))); } finally { setConsentSavingDoctorId(''); } }}>
+                                <Text className="font-bold text-white">{saving ? t('records.consent.saving') : t('records.consent.grant')}</Text>
+                              </Pressable>
+                            </View>
+                          );
+                        });
+                      })()}
+                    </View>
+                  </View>
+                </ScrollView>
+              </>
+            ) : (
+              /* Doctor / Receptionist view */
+              <>
+                <TextInput
+                  className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-base"
+                  placeholder={t('records.consent.searchPlaceholder')}
+                  value={consentSearch}
+                  onChangeText={setConsentSearch}
+                  style={{ textAlign: isRTL ? 'right' : 'left' }}
+                />
+
+                <ScrollView className="mt-4 max-h-96 rounded-2xl border border-slate-200 bg-white">
+                  <View className="p-3">
+                    <Text className="mb-2 text-sm font-extrabold text-slate-900">{t('records.consent.accessStatus', { defaultValue: 'Access Status' })}</Text>
+                    {(() => {
+                      const allPatients = consentEligiblePatients.filter((p) => {
+                        const q = consentSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (p.name || '').toLowerCase().includes(q);
+                      });
+                      if (allPatients.length === 0) {
+                        return <Text className="px-2 py-3 text-sm font-semibold text-slate-500">{consentLoading ? t('auth.signingIn') : t('records.empty')}</Text>;
+                      }
+                      return allPatients.map((patient) => {
+                        const req = (consentRequests || []).find((r) => r.patientId === patient.id);
+                        const status = req?.status || 'none';
+                        const saving = consentSavingPatientId === patient.id;
+                        const canRequest = status === 'none' || status === 'revoked' || status === 'denied';
+                        return (
+                          <View key={patient.id} className="mb-2 flex-row items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                            <View className="flex-1 pr-4">
+                              <Text className="font-extrabold text-slate-900" numberOfLines={1}>{getEligibleUserDisplayName(patient)}</Text>
+                              {patient.email ? <Text className="mt-1 text-xs font-semibold text-slate-600" numberOfLines={1}>{patient.email}</Text> : null}
+                              <Text className="mt-0.5 text-xs font-semibold" style={{ color: status === 'granted' ? '#10B981' : status === 'pending' ? '#F59E0B' : status === 'denied' ? '#EF4444' : '#6B7280' }}>
+                                {t(`records.consent.status.${status}`, { defaultValue: status })}
+                              </Text>
+                            </View>
+                            {canRequest ? (
+                              <Pressable className="rounded-xl bg-slate-900 px-4 py-3" disabled={saving} onPress={async () => { setConsentSavingPatientId(patient.id); try { await recordsService.requestMedicalRecordConsent(patient.id); await refreshConsentData(); } catch (e) { Alert.alert(String((e as any)?.message || t('chatbot.errorGeneric'))); } finally { setConsentSavingPatientId(''); } }}>
+                                <Text className="font-bold text-white">{saving ? t('records.consent.saving') : t('records.consent.requestAccess', { defaultValue: 'Request' })}</Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        );
+                      });
+                    })()}
+                  </View>
+                </ScrollView>
+              </>
+            )}
 
             <View className="mt-4 flex-row gap-3">
               <Pressable className="flex-1 rounded-xl bg-slate-900 px-4 py-3" onPress={refreshConsentData}>
