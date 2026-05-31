@@ -325,16 +325,30 @@ func (s *MedicalRecordsService) DeleteFolderAndContents(folderID string) error {
 		}
 	}
 
-	deleteQuery := `
+	cteSubfolders := `
 		WITH RECURSIVE subfolders AS (
 			SELECT id FROM folder_file_info WHERE id = $1
 			UNION ALL
 			SELECT fi.id FROM folder_file_info fi
 			INNER JOIN subfolders s ON fi.parent_id = s.id
 		)
-		DELETE FROM folder_file_info WHERE id IN (SELECT id FROM subfolders);
+		SELECT id FROM subfolders
 	`
-	_, err = tx.Exec(context.Background(), deleteQuery, folderID)
+
+	_, err = tx.Exec(context.Background(),
+		"DELETE FROM file_folder_history WHERE item_id IN ("+cteSubfolders+")", folderID)
+	if err != nil {
+		return fmt.Errorf("could not delete folder history: %v", err)
+	}
+
+	_, err = tx.Exec(context.Background(),
+		"DELETE FROM shared_items WHERE item_id IN ("+cteSubfolders+")", folderID)
+	if err != nil {
+		return fmt.Errorf("could not delete shared items: %v", err)
+	}
+
+	_, err = tx.Exec(context.Background(),
+		"DELETE FROM folder_file_info WHERE id IN ("+cteSubfolders+")", folderID)
 	if err != nil {
 		return fmt.Errorf("could not delete folder contents: %v", err)
 	}

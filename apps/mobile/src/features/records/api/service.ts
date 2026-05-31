@@ -77,9 +77,10 @@ const getFileExt = (filename: string | undefined | null): string => {
 
 export const recordsService = {
   async fetchFolders(params: { parentId?: string | null; sharedWithMe?: boolean }): Promise<RecordItem[]> {
-    return (await apiFetchAuth(
+    const data = (await apiFetchAuth(
       `/api/v1/records/folders${qs({ parent_id: params.parentId || undefined, shared_with_me: params.sharedWithMe ? 'true' : undefined })}`
     )) as any;
+    return (Array.isArray(data) ? data : []) as RecordItem[];
   },
 
   async fetchBreadcrumbs(folderId: string): Promise<RecordItem[]> {

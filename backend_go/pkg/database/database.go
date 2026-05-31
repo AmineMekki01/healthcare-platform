@@ -403,10 +403,10 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE TABLE IF NOT EXISTS shared_items (
 			id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
-			shared_by_id VARCHAR(255) NOT NULL, 
-			shared_with_id VARCHAR(255) NOT NULL, 
+			shared_by_id VARCHAR(255) NOT NULL,
+			shared_with_id VARCHAR(255) NOT NULL,
 			shared_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			item_id uuid REFERENCES folder_file_info(id)
+			item_id uuid REFERENCES folder_file_info(id) ON DELETE CASCADE
 		)`,
 
 		`CREATE TABLE IF NOT EXISTS chats (
@@ -775,7 +775,7 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE TABLE IF NOT EXISTS file_folder_history (
 			id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-			item_id UUID NOT NULL REFERENCES folder_file_info(id),
+			item_id UUID NOT NULL REFERENCES folder_file_info(id) ON DELETE CASCADE,
 			action_type VARCHAR(50) NOT NULL,
 			performed_by_id UUID NOT NULL,
 			performed_by_type VARCHAR(20) NOT NULL,
