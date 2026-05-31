@@ -35,6 +35,9 @@ func SetupMedicalRecordsRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *c
 	records.GET("/medical-records/consent/my", clinicalHandler.GetMyConsents)
 	records.POST("/medical-records/consent/grant", clinicalHandler.GrantConsent)
 	records.POST("/medical-records/consent/revoke", clinicalHandler.RevokeConsent)
+	records.POST("/medical-records/consent/request", clinicalHandler.RequestConsent)
+	records.POST("/medical-records/consent/respond", clinicalHandler.RespondToConsentRequest)
+	records.GET("/medical-records/consent/my-requests", clinicalHandler.GetMyConsentRequests)
 
 	records.GET("/share/doctors", shareHandler.ListDoctors)
 	records.POST("/share/items", shareHandler.ShareItems)

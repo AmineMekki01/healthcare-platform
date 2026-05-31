@@ -7,6 +7,7 @@ import type {
   DownloadBinaryResponse,
   DownloadBlobResponse,
   DownloadUrlResponse,
+  ConsentRequest,
   EligibleUser,
   MedicalRecordConsent,
   RecordHistoryEntry,
@@ -250,6 +251,25 @@ export const recordsService = {
       method: 'POST',
       body: JSON.stringify({ doctor_id: doctorId }),
     });
+  },
+
+  async requestMedicalRecordConsent(patientId: string): Promise<any> {
+    return apiFetchAuth('/api/v1/records/medical-records/consent/request', {
+      method: 'POST',
+      body: JSON.stringify({ patient_id: patientId }),
+    });
+  },
+
+  async respondToMedicalRecordConsentRequest(doctorId: string, action: 'approve' | 'deny'): Promise<any> {
+    return apiFetchAuth('/api/v1/records/medical-records/consent/respond', {
+      method: 'POST',
+      body: JSON.stringify({ doctor_id: doctorId, action }),
+    });
+  },
+
+  async getMyMedicalRecordConsentRequests(): Promise<ConsentRequest[]> {
+    const data = (await apiFetchAuth('/api/v1/records/medical-records/consent/my-requests')) as any;
+    return (Array.isArray(data) ? data : []) as ConsentRequest[];
   },
 
   async getDownloadUrl(fileId: string): Promise<DownloadUrlResponse> {

@@ -364,11 +364,14 @@ func createTables(conn *pgxpool.Pool) error {
 		`CREATE TABLE IF NOT EXISTS medical_record_consents (
 			patient_id uuid NOT NULL REFERENCES patient_info(patient_id) ON DELETE CASCADE,
 			doctor_id uuid NOT NULL REFERENCES doctor_info(doctor_id) ON DELETE CASCADE,
-			granted_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			requested_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			granted_at TIMESTAMP WITH TIME ZONE,
 			revoked_at TIMESTAMP WITH TIME ZONE,
 			PRIMARY KEY (patient_id, doctor_id)
 		)`,
 
+		`ALTER TABLE medical_record_consents ADD COLUMN IF NOT EXISTS denied_at TIMESTAMP WITH TIME ZONE`,
+		`ALTER TABLE medical_record_consents ADD COLUMN IF NOT EXISTS requested_by VARCHAR(20)`,
 		`CREATE INDEX IF NOT EXISTS idx_medical_record_consents_patient ON medical_record_consents(patient_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_medical_record_consents_doctor ON medical_record_consents(doctor_id)`,
 

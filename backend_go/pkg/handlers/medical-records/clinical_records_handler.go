@@ -530,10 +530,20 @@ func (h *ClinicalRecordsHandler) GetMyConsents(c *gin.Context) {
 			d.first_name,
 			d.last_name,
 			COALESCE(d.email, ''),
-			c.granted_at
+			c.requested_at,
+			c.granted_at,
+			c.revoked_at,
+			c.denied_at,
+			COALESCE(c.requested_by, 'patient'),
+			CASE
+				WHEN c.revoked_at IS NOT NULL THEN 'revoked'
+				WHEN c.granted_at IS NOT NULL THEN 'granted'
+				WHEN c.denied_at IS NOT NULL THEN 'denied'
+				ELSE 'pending'
+			END as status
 		FROM medical_record_consents c
 		JOIN doctor_info d ON d.doctor_id = c.doctor_id
-		WHERE c.patient_id = $1 AND c.revoked_at IS NULL
+		WHERE c.patient_id = $1
 		ORDER BY d.first_name, d.last_name
 		`,
 		callerUserID,
@@ -546,20 +556,29 @@ func (h *ClinicalRecordsHandler) GetMyConsents(c *gin.Context) {
 	defer rows.Close()
 
 	type ConsentRow struct {
-		DoctorID  string `json:"doctorId"`
-		Doctor    string `json:"doctor"`
-		Email     string `json:"email"`
-		GrantedAt any    `json:"grantedAt"`
+		DoctorID    string `json:"doctorId"`
+		Doctor      string `json:"doctor"`
+		Email       string `json:"email"`
+		RequestedAt any    `json:"requestedAt"`
+		GrantedAt   any    `json:"grantedAt"`
+		RevokedAt   any    `json:"revokedAt"`
+		DeniedAt    any    `json:"deniedAt"`
+		RequestedBy string `json:"requestedBy"`
+		Status      string `json:"status"`
 	}
 	var out []ConsentRow
 	for rows.Next() {
-		var doctorID, firstName, lastName, email string
-		var grantedAt any
-		if err := rows.Scan(&doctorID, &firstName, &lastName, &email, &grantedAt); err != nil {
+		var doctorID, firstName, lastName, email, requestedBy, status string
+		var requestedAt, grantedAt, revokedAt, deniedAt any
+		if err := rows.Scan(&doctorID, &firstName, &lastName, &email, &requestedAt, &grantedAt, &revokedAt, &deniedAt, &requestedBy, &status); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load consents"})
 			return
 		}
-		out = append(out, ConsentRow{DoctorID: doctorID, Doctor: strings.TrimSpace(firstName + " " + lastName), Email: email, GrantedAt: grantedAt})
+		out = append(out, ConsentRow{
+			DoctorID: doctorID, Doctor: strings.TrimSpace(firstName + " " + lastName), Email: email,
+			RequestedAt: requestedAt, GrantedAt: grantedAt, RevokedAt: revokedAt, DeniedAt: deniedAt,
+			RequestedBy: requestedBy, Status: status,
+		})
 	}
 	if err := rows.Err(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load consents"})
@@ -617,10 +636,10 @@ func (h *ClinicalRecordsHandler) GrantConsent(c *gin.Context) {
 	_, err = h.db.Exec(
 		context.Background(),
 		`
-		INSERT INTO medical_record_consents (patient_id, doctor_id, granted_at, revoked_at)
-		VALUES ($1, $2, NOW(), NULL)
+		INSERT INTO medical_record_consents (patient_id, doctor_id, requested_by, granted_at, revoked_at, denied_at)
+		VALUES ($1, $2, 'patient', NOW(), NULL, NULL)
 		ON CONFLICT (patient_id, doctor_id)
-		DO UPDATE SET revoked_at = NULL, granted_at = NOW()
+		DO UPDATE SET revoked_at = NULL, denied_at = NULL, granted_at = NOW(), requested_by = 'patient'
 		`,
 		callerUserID,
 		req.DoctorID,
@@ -632,6 +651,255 @@ func (h *ClinicalRecordsHandler) GrantConsent(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *ClinicalRecordsHandler) RequestConsent(c *gin.Context) {
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType != "doctor" && callerUserType != "receptionist" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	effectiveDoctorID := callerUserID
+	if callerUserType == "receptionist" {
+		var assignedDoctorID sql.NullString
+		err := h.db.QueryRow(context.Background(), "SELECT assigned_doctor_id FROM receptionists WHERE receptionist_id = $1", callerUserID).Scan(&assignedDoctorID)
+		if err != nil {
+			log.Printf("RequestConsent: failed to verify receptionist assignment: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify receptionist assignment"})
+			return
+		}
+		if !assignedDoctorID.Valid {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Receptionist has no assigned doctor"})
+			return
+		}
+		effectiveDoctorID = assignedDoctorID.String
+	}
+
+	var req struct {
+		PatientID string `json:"patient_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	if strings.TrimSpace(req.PatientID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Patient ID is required"})
+		return
+	}
+
+	var hasRelationship bool
+	err := h.db.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1
+			FROM appointments
+			WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+		)`,
+		effectiveDoctorID,
+		req.PatientID,
+	).Scan(&hasRelationship)
+	if err != nil {
+		log.Printf("RequestConsent: failed to validate relationship: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate relationship"})
+		return
+	}
+	if !hasRelationship {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	_, err = h.db.Exec(
+		context.Background(),
+		`
+		INSERT INTO medical_record_consents (patient_id, doctor_id, requested_by, requested_at, granted_at, revoked_at, denied_at)
+		VALUES ($1, $2, 'doctor', NOW(), NULL, NULL, NULL)
+		ON CONFLICT (patient_id, doctor_id)
+		DO UPDATE SET requested_by = 'doctor', requested_at = NOW(), granted_at = NULL, revoked_at = NULL, denied_at = NULL
+		`,
+		req.PatientID,
+		effectiveDoctorID,
+	)
+	if err != nil {
+		log.Printf("RequestConsent: failed to upsert consent request: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to request consent"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *ClinicalRecordsHandler) RespondToConsentRequest(c *gin.Context) {
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType != "patient" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	var req struct {
+		DoctorID string `json:"doctor_id" binding:"required"`
+		Action   string `json:"action" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	if strings.TrimSpace(req.DoctorID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Doctor ID is required"})
+		return
+	}
+	if req.Action != "approve" && req.Action != "deny" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Action must be 'approve' or 'deny'"})
+		return
+	}
+
+	var isPending bool
+	err := h.db.QueryRow(
+		context.Background(),
+		`SELECT EXISTS(
+			SELECT 1 FROM medical_record_consents
+			WHERE patient_id = $1 AND doctor_id = $2
+				AND granted_at IS NULL AND revoked_at IS NULL AND denied_at IS NULL
+		)`,
+		callerUserID,
+		req.DoctorID,
+	).Scan(&isPending)
+	if err != nil {
+		log.Printf("RespondToConsentRequest: failed to check pending status: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check request status"})
+		return
+	}
+	if !isPending {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "No pending request found"})
+		return
+	}
+
+	if req.Action == "approve" {
+		_, err = h.db.Exec(
+			context.Background(),
+			`UPDATE medical_record_consents SET granted_at = NOW() WHERE patient_id = $1 AND doctor_id = $2`,
+			callerUserID,
+			req.DoctorID,
+		)
+	} else {
+		_, err = h.db.Exec(
+			context.Background(),
+			`UPDATE medical_record_consents SET denied_at = NOW() WHERE patient_id = $1 AND doctor_id = $2`,
+			callerUserID,
+			req.DoctorID,
+		)
+	}
+	if err != nil {
+		log.Printf("RespondToConsentRequest: failed to update consent: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to respond to request"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *ClinicalRecordsHandler) GetMyConsentRequests(c *gin.Context) {
+	callerUserID := c.GetString("userId")
+	if callerUserID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	callerUserType := c.GetString("userType")
+	if callerUserType != "doctor" && callerUserType != "receptionist" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden"})
+		return
+	}
+
+	effectiveDoctorID := callerUserID
+	if callerUserType == "receptionist" {
+		var assignedDoctorID sql.NullString
+		err := h.db.QueryRow(context.Background(), "SELECT assigned_doctor_id FROM receptionists WHERE receptionist_id = $1", callerUserID).Scan(&assignedDoctorID)
+		if err != nil {
+			log.Printf("GetMyConsentRequests: failed to verify receptionist assignment: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify receptionist assignment"})
+			return
+		}
+		if !assignedDoctorID.Valid {
+			c.JSON(http.StatusOK, []gin.H{})
+			return
+		}
+		effectiveDoctorID = assignedDoctorID.String
+	}
+
+	rows, err := h.db.Query(
+		context.Background(),
+		`
+		SELECT
+			c.patient_id,
+			p.first_name,
+			p.last_name,
+			COALESCE(p.email, ''),
+			c.requested_at,
+			c.granted_at,
+			c.revoked_at,
+			c.denied_at,
+			COALESCE(c.requested_by, 'patient'),
+			CASE
+				WHEN c.revoked_at IS NOT NULL THEN 'revoked'
+				WHEN c.granted_at IS NOT NULL THEN 'granted'
+				WHEN c.denied_at IS NOT NULL THEN 'denied'
+				ELSE 'pending'
+			END as status
+		FROM medical_record_consents c
+		JOIN patient_info p ON p.patient_id = c.patient_id
+		WHERE c.doctor_id = $1
+		ORDER BY c.requested_at DESC
+		`,
+		effectiveDoctorID,
+	)
+	if err != nil {
+		log.Printf("GetMyConsentRequests: query failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load requests"})
+		return
+	}
+	defer rows.Close()
+
+	type RequestRow struct {
+		PatientID   string `json:"patientId"`
+		Patient     string `json:"patient"`
+		Email       string `json:"email"`
+		RequestedAt any    `json:"requestedAt"`
+		GrantedAt   any    `json:"grantedAt"`
+		RevokedAt   any    `json:"revokedAt"`
+		DeniedAt    any    `json:"deniedAt"`
+		RequestedBy string `json:"requestedBy"`
+		Status      string `json:"status"`
+	}
+	var out []RequestRow
+	for rows.Next() {
+		var patientID, firstName, lastName, email, requestedBy, status string
+		var requestedAt, grantedAt, revokedAt, deniedAt any
+		if err := rows.Scan(&patientID, &firstName, &lastName, &email, &requestedAt, &grantedAt, &revokedAt, &deniedAt, &requestedBy, &status); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load requests"})
+			return
+		}
+		out = append(out, RequestRow{
+			PatientID: patientID, Patient: strings.TrimSpace(firstName + " " + lastName), Email: email,
+			RequestedAt: requestedAt, GrantedAt: grantedAt, RevokedAt: revokedAt, DeniedAt: deniedAt,
+			RequestedBy: requestedBy, Status: status,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load requests"})
+		return
+	}
+
+	c.JSON(http.StatusOK, out)
 }
 
 func (h *ClinicalRecordsHandler) RevokeConsent(c *gin.Context) {
