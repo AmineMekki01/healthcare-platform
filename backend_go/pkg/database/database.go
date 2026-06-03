@@ -72,6 +72,23 @@ func createTables(conn *pgxpool.Pool) error {
 
 		`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`,
 
+		`CREATE TABLE IF NOT EXISTS accounts (
+			account_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
+			cin VARCHAR(32) UNIQUE NOT NULL,
+			email VARCHAR(255) UNIQUE NOT NULL,
+			first_name VARCHAR(50),
+			first_name_ar VARCHAR(100),
+			last_name VARCHAR(50),
+			last_name_ar VARCHAR(100),
+			phone_number VARCHAR(255),
+			hashed_password VARCHAR(255) NOT NULL,
+			salt VARCHAR(50) NOT NULL,
+			email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+			is_active BOOLEAN NOT NULL DEFAULT TRUE,
+			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+		)`,
+
 		`CREATE TABLE IF NOT EXISTS doctor_info (
 			doctor_id uuid PRIMARY KEY DEFAULT uuid_generate_v4() NOT NULL,
 			username VARCHAR(50) UNIQUE NOT NULL,
@@ -92,6 +109,7 @@ func createTables(conn *pgxpool.Pool) error {
 			bio TEXT,
 			bio_ar TEXT,
 			bio_fr TEXT,
+			account_id UUID REFERENCES accounts(account_id),
 			email VARCHAR(255) UNIQUE NOT NULL,
 			phone_number VARCHAR(255) NOT NULL,
 			clinic_phone_number VARCHAR(255) NOT NULL,
@@ -117,6 +135,7 @@ func createTables(conn *pgxpool.Pool) error {
 			location_ar VARCHAR(255),
 			location_fr VARCHAR(255),
 			profile_photo_url VARCHAR(255) NOT NULL,
+			UNIQUE(account_id),
 			is_active BOOLEAN NOT NULL DEFAULT TRUE,
 			deleted_at TIMESTAMP WITH TIME ZONE,
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
@@ -264,18 +283,17 @@ func createTables(conn *pgxpool.Pool) error {
 			location_ar VARCHAR(255),
 			location_fr VARCHAR(255),
 			profile_photo_url VARCHAR(255) NOT NULL,
+			account_id UUID REFERENCES accounts(account_id),
 			is_active BOOLEAN NOT NULL DEFAULT TRUE,
 			deleted_at TIMESTAMP WITH TIME ZONE,
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 		)`,
 
-		`ALTER TABLE patient_info ADD COLUMN IF NOT EXISTS patient_code VARCHAR(24)`,
-		`ALTER TABLE patient_info ALTER COLUMN patient_code SET DEFAULT ('PT-' || UPPER(SUBSTRING(REPLACE(gen_random_uuid()::text, '-', '') FROM 1 FOR 16)))`,
-		`UPDATE patient_info
-			SET patient_code = ('PT-' || UPPER(SUBSTRING(REPLACE(gen_random_uuid()::text, '-', '') FROM 1 FOR 16)))
-			WHERE patient_code IS NULL OR BTRIM(patient_code) = ''`,
-		`ALTER TABLE patient_info ALTER COLUMN patient_code SET NOT NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_doctor_info_account_id ON doctor_info(account_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_patient_info_account_id ON patient_info(account_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_receptionists_account_id ON receptionists(account_id)`,
+
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_patient_info_patient_code ON patient_info(patient_code)`,
 
 		`CREATE TABLE IF NOT EXISTS availabilities (
@@ -334,7 +352,6 @@ func createTables(conn *pgxpool.Pool) error {
 			title VARCHAR(50) NOT NULL,
 			doctor_id uuid NOT NULL REFERENCES doctor_info(doctor_id),
 			patient_id uuid,
-			is_doctor_patient BOOLEAN NOT NULL DEFAULT FALSE,
 			canceled BOOLEAN DEFAULT FALSE,
 			canceled_by VARCHAR(255),
 			cancellation_reason TEXT,
@@ -370,8 +387,6 @@ func createTables(conn *pgxpool.Pool) error {
 			PRIMARY KEY (patient_id, doctor_id)
 		)`,
 
-		`ALTER TABLE medical_record_consents ADD COLUMN IF NOT EXISTS denied_at TIMESTAMP WITH TIME ZONE`,
-		`ALTER TABLE medical_record_consents ADD COLUMN IF NOT EXISTS requested_by VARCHAR(20)`,
 		`CREATE INDEX IF NOT EXISTS idx_medical_record_consents_patient ON medical_record_consents(patient_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_medical_record_consents_doctor ON medical_record_consents(doctor_id)`,
 

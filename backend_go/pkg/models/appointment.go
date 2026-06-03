@@ -33,7 +33,6 @@ type Reservation struct {
 	Notes                 *string    `json:"notes"`
 	PatientID             string     `json:"patientId"`
 	DoctorID              string     `json:"doctorId"`
-	IsDoctorPatient       bool       `json:"isDoctorPatient"`
 	Canceled              bool       `json:"canceled"`
 	CanceledBy            *string    `json:"canceledBy"`
 	CancellationReason    *string    `json:"cancellationReason"`

@@ -137,9 +137,7 @@ func TestCreateReservation_Unit(t *testing.T) {
 		PatientID:        uuid.New().String(),
 		AppointmentStart: time.Now().Add(24 * time.Hour),
 		AppointmentEnd:   time.Now().Add(24 * time.Hour).Add(30 * time.Minute),
-		Title:            "Test Appointment",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Test Appointment",	}
 
 	body, _ := json.Marshal(reservation)
 	req, _ := http.NewRequest("POST", "/reservations", bytes.NewBuffer(body))

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"healthcare_backend/pkg/models"
+
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
@@ -117,12 +119,13 @@ func validateSecret(name string, secret []byte) error {
 }
 
 func GenerateTokenPair(userId string, userType string) (string, string, error) {
-	accessToken, err := GenerateAccessToken(userId, userType)
+	profileIDs := defaultProfileIDs(userId, userType)
+	accessToken, err := GenerateScopedToken(userId, userType, "", []string{userType}, profileIDs, false)
 	if err != nil {
 		return "", "", err
 	}
 
-	refreshToken, err := GenerateRefreshToken(userId, userType)
+	refreshToken, err := GenerateScopedToken(userId, userType, "", []string{userType}, profileIDs, true)
 	if err != nil {
 		return "", "", err
 	}
@@ -130,16 +133,67 @@ func GenerateTokenPair(userId string, userType string) (string, string, error) {
 	return accessToken, refreshToken, nil
 }
 
-func GenerateAccessToken(userId string, userType string) (string, error) {
+func defaultProfileIDs(userID, userType string) models.AccountProfileIDs {
+	profileIDs := models.AccountProfileIDs{}
+	switch userType {
+	case "doctor":
+		profileIDs.DoctorID = userID
+	case "patient":
+		profileIDs.PatientID = userID
+	case "receptionist":
+		profileIDs.ReceptionistID = userID
+	}
+	return profileIDs
+}
+
+func buildClaims(userID, userType, accountID string, roles []string, profileIDs models.AccountProfileIDs, cin string, includeJTI bool) jwt.MapClaims {
 	expirationTime := time.Now().Add(AccessTokenExpiry)
+	if includeJTI {
+		expirationTime = time.Now().Add(RefreshTokenExpiry)
+	}
+
+	if len(roles) == 0 {
+		roles = []string{userType}
+	}
+
+	claims := jwt.MapClaims{
+		"userId":           userID,
+		"userType":         userType,
+		"accountId":        accountID,
+		"roles":            roles,
+		"activeRole":       userType,
+		"cin":              cin,
+		"profileIdsByRole": profileIDs,
+		"exp":              expirationTime.Unix(),
+	}
+
+	if includeJTI {
+		claims["jti"] = uuid.NewString()
+	}
+
+	return claims
+}
+
+func GenerateScopedToken(userID, userType, accountID string, roles []string, profileIDs models.AccountProfileIDs, includeJTI bool) (string, error) {
+	claims := buildClaims(userID, userType, accountID, roles, profileIDs, "", includeJTI)
+	secret := JWTSecret
+	if includeJTI {
+		secret = RefreshSecret
+	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"userId":   userId,
-		"userType": userType,
-		"exp":      expirationTime.Unix(),
+		"userId":           claims["userId"],
+		"userType":         claims["userType"],
+		"accountId":        claims["accountId"],
+		"roles":            claims["roles"],
+		"activeRole":       claims["activeRole"],
+		"cin":              claims["cin"],
+		"profileIdsByRole": claims["profileIdsByRole"],
+		"exp":              claims["exp"],
+		"jti":              claims["jti"],
 	})
 
-	tokenString, err := token.SignedString(JWTSecret)
+	tokenString, err := token.SignedString(secret)
 	if err != nil {
 		return "", err
 	}
@@ -147,23 +201,14 @@ func GenerateAccessToken(userId string, userType string) (string, error) {
 	return tokenString, nil
 }
 
+func GenerateAccessToken(userId string, userType string) (string, error) {
+	profileIDs := defaultProfileIDs(userId, userType)
+	return GenerateScopedToken(userId, userType, "", []string{userType}, profileIDs, false)
+}
+
 func GenerateRefreshToken(userId string, userType string) (string, error) {
-	expirationTime := time.Now().Add(RefreshTokenExpiry)
-	jti := uuid.NewString()
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"userId":   userId,
-		"userType": userType,
-		"exp":      expirationTime.Unix(),
-		"jti":      jti,
-	})
-
-	tokenString, err := token.SignedString(RefreshSecret)
-	if err != nil {
-		return "", err
-	}
-
-	return tokenString, nil
+	profileIDs := defaultProfileIDs(userId, userType)
+	return GenerateScopedToken(userId, userType, "", []string{userType}, profileIDs, true)
 }
 
 func ValidateRefreshToken(tokenString string) (*jwt.Token, error) {

@@ -58,7 +58,7 @@ func (s *ShareService) ListDoctorsForPatient(patientID string) ([]models.Doctor,
 		`SELECT DISTINCT d.doctor_id, d.first_name, d.last_name, d.specialty_code
 		FROM doctor_info d
 		JOIN appointments a ON a.doctor_id = d.doctor_id
-		WHERE a.patient_id = $1 AND COALESCE(a.is_doctor_patient, false) = false
+		WHERE a.patient_id = $1
 		ORDER BY d.first_name, d.last_name`,
 		patientID,
 	)

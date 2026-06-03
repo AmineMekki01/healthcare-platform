@@ -128,12 +128,12 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 		SELECT DISTINCT
 			p.patient_id,
 			COALESCE(p.patient_code, '') AS patient_code,
-			p.first_name,
-			COALESCE(p.first_name_ar, '') AS first_name_ar,
-			p.last_name,
-			COALESCE(p.last_name_ar, '') AS last_name_ar,
-			p.email,
-			p.phone_number,
+			COALESCE(acc.first_name, p.first_name) AS first_name,
+			COALESCE(acc.first_name_ar, p.first_name_ar, '') AS first_name_ar,
+			COALESCE(acc.last_name, p.last_name) AS last_name,
+			COALESCE(acc.last_name_ar, p.last_name_ar, '') AS last_name_ar,
+			COALESCE(acc.email, p.email) AS email,
+			COALESCE(acc.phone_number, p.phone_number) AS phone_number,
 			p.age,
 			p.sex,
 			p.profile_photo_url,
@@ -143,12 +143,14 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 			COUNT(CASE WHEN a.canceled THEN 1 END) as canceled_appointments,
 			CASE WHEN COUNT(CASE WHEN NOT a.canceled AND a.appointment_start > NOW() THEN 1 END) > 0 THEN true ELSE false END as has_active_appointments
 		FROM patient_info p
+		LEFT JOIN accounts acc ON acc.account_id = p.account_id
 		INNER JOIN appointments a ON p.patient_id = a.patient_id
 		WHERE 1=1`
 
 	countQuery := `
 		SELECT COUNT(DISTINCT p.patient_id)
 		FROM patient_info p
+		LEFT JOIN accounts acc ON acc.account_id = p.account_id
 		INNER JOIN appointments a ON p.patient_id = a.patient_id
 		WHERE 1=1`
 
@@ -162,8 +164,8 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 
 	if req.SearchQuery != "" {
 		searchPattern := "%" + strings.ToLower(req.SearchQuery) + "%"
-		baseQuery += fmt.Sprintf(" AND (LOWER(p.first_name || ' ' || p.last_name) LIKE $%d OR LOWER(COALESCE(p.first_name_ar,'') || ' ' || COALESCE(p.last_name_ar,'')) LIKE $%d OR LOWER(p.email) LIKE $%d OR LOWER(COALESCE(p.patient_code,'')) LIKE $%d OR LOWER(p.patient_id::text) LIKE $%d)", argCount, argCount, argCount, argCount, argCount)
-		countQuery += fmt.Sprintf(" AND (LOWER(p.first_name || ' ' || p.last_name) LIKE $%d OR LOWER(COALESCE(p.first_name_ar,'') || ' ' || COALESCE(p.last_name_ar,'')) LIKE $%d OR LOWER(p.email) LIKE $%d OR LOWER(COALESCE(p.patient_code,'')) LIKE $%d OR LOWER(p.patient_id::text) LIKE $%d)", argCount, argCount, argCount, argCount, argCount)
+		baseQuery += fmt.Sprintf(" AND (LOWER(COALESCE(acc.first_name, p.first_name) || ' ' || COALESCE(acc.last_name, p.last_name)) LIKE $%d OR LOWER(COALESCE(acc.first_name_ar, p.first_name_ar,'') || ' ' || COALESCE(acc.last_name_ar, p.last_name_ar,'')) LIKE $%d OR LOWER(COALESCE(acc.email, p.email)) LIKE $%d OR LOWER(COALESCE(p.patient_code,'')) LIKE $%d OR LOWER(p.patient_id::text) LIKE $%d)", argCount, argCount, argCount, argCount, argCount)
+		countQuery += fmt.Sprintf(" AND (LOWER(COALESCE(acc.first_name, p.first_name) || ' ' || COALESCE(acc.last_name, p.last_name)) LIKE $%d OR LOWER(COALESCE(acc.first_name_ar, p.first_name_ar,'') || ' ' || COALESCE(acc.last_name_ar, p.last_name_ar,'')) LIKE $%d OR LOWER(COALESCE(acc.email, p.email)) LIKE $%d OR LOWER(COALESCE(p.patient_code,'')) LIKE $%d OR LOWER(p.patient_id::text) LIKE $%d)", argCount, argCount, argCount, argCount, argCount)
 		args = append(args, searchPattern)
 		argCount++
 	}
@@ -183,7 +185,7 @@ func (s *ReceptionistPatientService) SearchPatients(receptionistID string, req m
 	}
 
 	baseQuery += `
-		GROUP BY p.patient_id, p.patient_code, p.first_name, p.first_name_ar, p.last_name, p.last_name_ar, p.email, p.phone_number, p.age, p.sex, p.profile_photo_url
+		GROUP BY p.patient_id, p.patient_code, acc.first_name, p.first_name, acc.first_name_ar, p.first_name_ar, acc.last_name, p.last_name, acc.last_name_ar, p.last_name_ar, acc.email, p.email, acc.phone_number, p.phone_number, p.age, p.sex, p.profile_photo_url
 		ORDER BY last_appointment_date DESC NULLS LAST`
 
 	countArgsCount := argCount
@@ -465,15 +467,8 @@ func (s *ReceptionistPatientService) GetPatientDetailedInfo(receptionistID, pati
 func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req models.CreatePatientRequest) (*models.PatientDetailedInfo, error) {
 	ctx := context.Background()
 
-	nullIfEmpty := func(v string) interface{} {
-		if strings.TrimSpace(v) == "" {
-			return nil
-		}
-		return strings.TrimSpace(v)
-	}
-
 	var emailExists bool
-	err := s.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM patient_info WHERE email = $1)", req.Email).Scan(&emailExists)
+	err := s.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM accounts WHERE email = $1)", req.Email).Scan(&emailExists)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check email existence: %v", err)
 	}
@@ -502,18 +497,17 @@ func (s *ReceptionistPatientService) CreatePatient(receptionistID string, req mo
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	insertQuery := `
-		INSERT INTO patient_info 
-		(patient_id, username, first_name, first_name_ar, last_name, last_name_ar, email, hashed_password, salt, 
-		 phone_number, age, sex, birth_date, street_address, city_name, state_name, 
+		INSERT INTO patient_info
+		(patient_id, username, hashed_password, salt,
+		 age, sex, birth_date, street_address, city_name, state_name,
 		 zip_code, country_name, bio, location, profile_photo_url, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING patient_code`
 
 	now := time.Now()
 	var patientCode string
 	err = tx.QueryRow(ctx, insertQuery,
-		patientID, req.Username, req.FirstName, nullIfEmpty(req.FirstNameAr), req.LastName, nullIfEmpty(req.LastNameAr), req.Email,
-		string(hashedPassword), salt, req.PhoneNumber, req.Age, req.Sex,
+		patientID, req.Username, string(hashedPassword), salt, req.Age, req.Sex,
 		req.BirthDate, req.StreetAddress, req.CityName, req.StateName,
 		req.ZipCode, req.CountryName, req.Bio, req.Location, req.ProfilePictureURL,
 		now, now).Scan(&patientCode)
@@ -886,14 +880,14 @@ func (s *ReceptionistPatientService) GetPatientStats(receptionistID, doctorID st
 			SELECT DISTINCT p.patient_id, p.created_at
 			FROM patient_info p
 			JOIN appointments a ON a.patient_id = p.patient_id
-			WHERE a.doctor_id = $1 AND COALESCE(a.is_doctor_patient, false) = false
+			WHERE a.doctor_id = $1
 		),
 		appt AS (
 			SELECT
 				patient_id,
 				MAX(CASE WHEN NOT canceled THEN appointment_start ELSE NULL END) AS last_appointment_start
 			FROM appointments
-			WHERE doctor_id = $1 AND COALESCE(is_doctor_patient, false) = false
+			WHERE doctor_id = $1
 			GROUP BY patient_id
 		)
 		SELECT

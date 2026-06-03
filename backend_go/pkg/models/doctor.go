@@ -9,6 +9,8 @@ import (
 type Doctor struct {
 	DoctorID               uuid.UUID             `json:"doctorId"`
 	Username               string                `json:"username"`
+	AccountID              uuid.UUID             `json:"accountId"`
+	CIN                    string                `json:"cin"`
 	FirstName              string                `json:"firstName"`
 	FirstNameAr            string                `json:"firstNameAr"`
 	LastName               string                `json:"lastName"`

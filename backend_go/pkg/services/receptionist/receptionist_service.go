@@ -10,9 +10,9 @@ import (
 	"mime/multipart"
 	"time"
 
-	"healthcare_backend/pkg/auth"
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/models"
+	serviceauth "healthcare_backend/pkg/services/auth"
 	"healthcare_backend/pkg/utils"
 
 	"github.com/google/uuid"
@@ -56,13 +56,21 @@ func (s *ReceptionistService) RegisterReceptionist(req models.ReceptionistRegist
 		assignedDoctorID = &doctorID
 	}
 
-	var emailExists bool
-	err := s.db.QueryRow(context.Background(), "SELECT EXISTS(SELECT 1 FROM receptionists WHERE email = $1)", req.Email).Scan(&emailExists)
+	accountSvc := serviceauth.NewAuthService(s.db, s.cfg)
+	account, err := accountSvc.GetOrCreateAccount(
+		context.Background(),
+		req.CIN,
+		req.Email,
+		req.FirstName,
+		req.FirstNameAr,
+		req.LastName,
+		req.LastNameAr,
+		req.PhoneNumber,
+		req.Password,
+		false,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("database error checking email: %v", err)
-	}
-	if emailExists {
-		return nil, fmt.Errorf("email already registered")
+		return nil, fmt.Errorf("error preparing account: %v", err)
 	}
 
 	saltBytes := make([]byte, 16)
@@ -112,13 +120,11 @@ func (s *ReceptionistService) RegisterReceptionist(req models.ReceptionistRegist
 		}
 	}
 
-	query := `INSERT INTO receptionists 
+	query := `INSERT INTO receptionists
 		(receptionist_id, username,
-			first_name, first_name_ar,
-			last_name, last_name_ar,
+			account_id,
 			sex,
 			hashed_password, salt,
-			email, phone_number,
 			street_address, street_address_ar, street_address_fr,
 			city_name, city_name_ar, city_name_fr,
 			state_name, state_name_ar, state_name_fr,
@@ -131,20 +137,15 @@ func (s *ReceptionistService) RegisterReceptionist(req models.ReceptionistRegist
 			assigned_doctor_id,
 			is_active, email_verified,
 			created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)`
 
 	_, err = tx.Exec(context.Background(), query,
 		receptionistID,
 		req.Username,
-		req.FirstName,
-		nullIfEmpty(req.FirstNameAr),
-		req.LastName,
-		nullIfEmpty(req.LastNameAr),
+		account.AccountID,
 		req.Sex,
 		hashedPassword,
 		salt,
-		req.Email,
-		req.PhoneNumber,
 		nullIfEmpty(req.StreetAddress),
 		nullIfEmpty(req.StreetAddressAr),
 		nullIfEmpty(req.StreetAddressFr),
@@ -240,65 +241,6 @@ func (s *ReceptionistService) RegisterReceptionist(req models.ReceptionistRegist
 	return receptionist, nil
 }
 
-func (s *ReceptionistService) LoginReceptionist(email, password string) (*models.Receptionist, string, string, error) {
-	var receptionist models.Receptionist
-	var profilePhotoURL sql.NullString
-	var phoneNumber sql.NullString
-
-	query := `SELECT receptionist_id, username, first_name, last_name, sex, hashed_password, email, phone_number, assigned_doctor_id, is_active, email_verified, profile_photo_url
-		FROM receptionists WHERE email = $1`
-
-	err := s.db.QueryRow(context.Background(), query, email).Scan(
-		&receptionist.ReceptionistID, &receptionist.Username, &receptionist.FirstName,
-		&receptionist.LastName, &receptionist.Sex, &receptionist.Password, &receptionist.Email,
-		&phoneNumber, &receptionist.AssignedDoctorID, &receptionist.IsActive,
-		&receptionist.EmailVerified, &profilePhotoURL)
-
-	if err != nil {
-		if err == pgx.ErrNoRows {
-			log.Printf("Receptionist login failed: user not found")
-			return nil, "", "", fmt.Errorf("invalid email or password")
-		}
-		log.Printf("Receptionist login failed: database error: %v", err)
-		return nil, "", "", fmt.Errorf("database error: %v", err)
-	}
-
-	err = bcrypt.CompareHashAndPassword([]byte(receptionist.Password), []byte(password))
-	if err != nil {
-		log.Printf("Receptionist login failed: invalid password")
-		return nil, "", "", fmt.Errorf("invalid email or password")
-	}
-
-	if !receptionist.IsActive {
-		log.Printf("Receptionist login failed: account is deactivated")
-		return nil, "", "", fmt.Errorf("account is deactivated")
-	}
-
-	accessToken, refreshToken, err := auth.GenerateTokenPair(receptionist.ReceptionistID.String(), "receptionist")
-	if err != nil {
-		log.Printf("Receptionist login failed: error generating token: %v", err)
-		return nil, "", "", fmt.Errorf("error generating authentication token: %v", err)
-	}
-
-	if phoneNumber.Valid {
-		receptionist.PhoneNumber = phoneNumber.String
-	}
-	if profilePhotoURL.Valid {
-		receptionist.ProfilePictureURL = profilePhotoURL.String
-	}
-
-	presignedURL, err := utils.GeneratePresignedObjectURL(receptionist.ProfilePictureURL)
-	if err != nil {
-		log.Printf("Warning: failed to generate presigned URL for profile picture: %v", err)
-	} else {
-		receptionist.ProfilePictureURL = presignedURL
-	}
-
-	receptionist.Password = ""
-
-	return &receptionist, accessToken, refreshToken, nil
-}
-
 func (s *ReceptionistService) GetReceptionistProfile(receptionistID string) (*models.Receptionist, error) {
 	id, err := uuid.Parse(receptionistID)
 	if err != nil {
@@ -307,20 +249,26 @@ func (s *ReceptionistService) GetReceptionistProfile(receptionistID string) (*mo
 
 	var receptionist models.Receptionist
 	var profilePhotoURL sql.NullString
-	query := `SELECT receptionist_id, username,
-		first_name, COALESCE(first_name_ar, ''),
-		last_name, COALESCE(last_name_ar, ''),
-		sex, email, phone_number,
-		COALESCE(street_address, ''), COALESCE(street_address_ar, ''), COALESCE(street_address_fr, ''),
-		city_name, COALESCE(city_name_ar, ''), COALESCE(city_name_fr, ''),
-		COALESCE(state_name, ''), COALESCE(state_name_ar, ''), COALESCE(state_name_fr, ''),
-		COALESCE(zip_code, ''),
-		country_name, COALESCE(country_name_ar, ''), COALESCE(country_name_fr, ''),
-		COALESCE(location, ''), COALESCE(location_ar, ''), COALESCE(location_fr, ''),
-		birth_date,
-		COALESCE(bio, ''), COALESCE(bio_ar, ''),
-		profile_photo_url, assigned_doctor_id, is_active, email_verified, created_at, updated_at
-		FROM receptionists WHERE receptionist_id = $1`
+	query := `SELECT r.receptionist_id, r.username,
+		COALESCE(a.first_name, r.first_name),
+		COALESCE(a.first_name_ar, r.first_name_ar),
+		COALESCE(a.last_name, r.last_name),
+		COALESCE(a.last_name_ar, r.last_name_ar),
+		r.sex,
+		COALESCE(a.email, r.email),
+		COALESCE(a.phone_number, r.phone_number),
+		COALESCE(r.street_address, ''), COALESCE(r.street_address_ar, ''), COALESCE(r.street_address_fr, ''),
+		r.city_name, COALESCE(r.city_name_ar, ''), COALESCE(r.city_name_fr, ''),
+		COALESCE(r.state_name, ''), COALESCE(r.state_name_ar, ''), COALESCE(r.state_name_fr, ''),
+		COALESCE(r.zip_code, ''),
+		r.country_name, COALESCE(r.country_name_ar, ''), COALESCE(r.country_name_fr, ''),
+		COALESCE(r.location, ''), COALESCE(r.location_ar, ''), COALESCE(r.location_fr, ''),
+		r.birth_date,
+		COALESCE(r.bio, ''), COALESCE(r.bio_ar, ''),
+		r.profile_photo_url, r.assigned_doctor_id, r.is_active, r.email_verified, r.created_at, r.updated_at
+		FROM receptionists r
+		LEFT JOIN accounts a ON a.account_id = r.account_id
+		WHERE r.receptionist_id = $1`
 
 	err = s.db.QueryRow(context.Background(), query, id).Scan(
 		&receptionist.ReceptionistID,

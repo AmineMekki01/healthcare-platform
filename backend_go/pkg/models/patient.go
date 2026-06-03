@@ -6,6 +6,8 @@ type Patient struct {
 	PatientID         uuid.UUID `json:"patientId"`
 	Username          string    `json:"username"`
 	Password          string    `json:"password"`
+	AccountID         uuid.UUID `json:"accountId"`
+	CIN               string    `json:"cin"`
 	Email             string    `json:"email"`
 	Age               int       `json:"age"`
 	PhoneNumber       string    `json:"phoneNumber"`

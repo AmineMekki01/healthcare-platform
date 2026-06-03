@@ -113,7 +113,6 @@ func (h *ShareHandler) ShareItems(c *gin.Context) {
 				JOIN doctor_info d ON d.doctor_id = a.doctor_id
 				WHERE a.patient_id = $1::uuid
 					AND a.doctor_id = $2::uuid
-					AND COALESCE(a.is_doctor_patient, false) = false
 			)`,
 			req.UserID,
 			req.SharedWithID,
@@ -148,7 +147,7 @@ func (h *ShareHandler) ShareItems(c *gin.Context) {
 				`SELECT EXISTS(
 					SELECT 1
 					FROM appointments
-					WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+					WHERE doctor_id = $1 AND patient_id = $2
 				)`,
 				req.UserID,
 				req.SharedWithID,

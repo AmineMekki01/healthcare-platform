@@ -53,10 +53,6 @@ func (m *MockAppointmentService) GetReservations(userID, userType, timezone stri
 	return m.reservations, nil
 }
 
-func (m *MockAppointmentService) GetReservationsWithViewAs(userID, userType, timezone, viewAs string) ([]models.Reservation, error) {
-	return m.reservations, nil
-}
-
 func (m *MockAppointmentService) GetReservationsCount(userID, userType, appointmentType string) (map[string]int, error) {
 	return map[string]int{
 		"count": len(m.reservations),

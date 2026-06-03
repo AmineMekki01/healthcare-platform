@@ -299,8 +299,6 @@ export default function DoctorProfileScreen() {
       doctorIdFinal &&
       currentUserId !== doctorIdFinal
   );
-  const isDoctorPatientBooking = Boolean(currentUserType === 'doctor');
-
   const phone = normalizePhone((doctor as any)?.clinicPhoneNumber || (doctor as any)?.phoneNumber || (doctor as any)?.phone || '');
   const canCall = Boolean(phone);
 
@@ -603,8 +601,8 @@ export default function DoctorProfileScreen() {
   const confirmBooking = React.useCallback(async () => {
     if (!canBook) return;
     const title = String(bookingTitle || '').trim();
-    const patientIdFinal = bookingFor === 'self' ? currentUserId : String(selectedPatient?.userId || '').trim();
-    const isDoctorPatientFinal = bookingFor === 'self' && currentUserType === 'doctor';
+    const selfPatientId = String(user?.profileIdsByRole?.patientId || user?.userId || '').trim();
+    const patientIdFinal = bookingFor === 'self' ? selfPatientId : String(selectedPatient?.userId || '').trim();
     if (!selectedSlot || !title || !patientIdFinal) {
       showMessage(
         i18n.t('search.doctorProfile.booking.title', { defaultValue: 'Booking' }),
@@ -636,7 +634,6 @@ export default function DoctorProfileScreen() {
         patientId: patientIdFinal,
         title,
         notes: String(bookingNotes || ''),
-        isDoctorPatient: isDoctorPatientFinal,
       });
       closeBooking();
       showMessage(
@@ -654,7 +651,7 @@ export default function DoctorProfileScreen() {
     } finally {
       setBooking(false);
     }
-  }, [bookingFor, bookingNotes, bookingTitle, canBook, closeBooking, currentUserId, currentUserType, doctorIdFinal, i18n, router, selectedPatient, selectedSlot]);
+  }, [bookingFor, bookingNotes, bookingTitle, canBook, closeBooking, currentUserId, currentUserType, doctorIdFinal, i18n, router, selectedPatient, selectedSlot, user]);
 
   const isWeb = Platform.OS === 'web';
   const isNarrow = !isWeb && width < 360;

@@ -96,7 +96,7 @@ func (h *MedicalRecordsHandler) hasDoctorPatientRelationship(doctorID, patientID
 		`SELECT EXISTS(
 			SELECT 1
 			FROM appointments
-			WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+			WHERE doctor_id = $1 AND patient_id = $2
 		)`,
 		doctorID,
 		patientID,

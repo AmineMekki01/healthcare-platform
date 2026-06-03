@@ -64,6 +64,7 @@ export default function SignupScreen() {
   const [profilePhoto, setProfilePhoto] = useState<PickedFile | null>(null);
 
   const [username, setUsername] = useState('');
+  const [cin, setCin] = useState('');
   const [firstName, setFirstName] = useState('');
   const [firstNameAr, setFirstNameAr] = useState('');
   const [lastName, setLastName] = useState('');
@@ -101,6 +102,7 @@ export default function SignupScreen() {
     if (submitting) return false;
     return (
       username.trim().length > 0 &&
+      cin.trim().length > 0 &&
       firstName.trim().length > 0 &&
       lastName.trim().length > 0 &&
       email.trim().length > 0 &&
@@ -113,12 +115,13 @@ export default function SignupScreen() {
       zipCode.trim().length > 0 &&
       countryName.trim().length > 0
     );
-  }, [birthDate, cityName, countryName, email, firstName, lastName, password.length, phoneNumber, stateName, streetAddress, submitting, username, zipCode]);
+  }, [birthDate, cin, cityName, countryName, email, firstName, lastName, password.length, phoneNumber, stateName, streetAddress, submitting, username, zipCode]);
 
   const canSubmitPatient = useMemo(() => {
     if (submitting) return false;
     return (
       username.trim().length > 0 &&
+      cin.trim().length > 0 &&
       firstName.trim().length > 0 &&
       lastName.trim().length > 0 &&
       email.trim().length > 0 &&
@@ -132,12 +135,13 @@ export default function SignupScreen() {
       countryName.trim().length > 0 &&
       Boolean(profilePhoto)
     );
-  }, [birthDate, cityName, countryName, email, firstName, lastName, password.length, phoneNumber, profilePhoto, stateName, streetAddress, submitting, username, zipCode]);
+  }, [birthDate, cin, cityName, countryName, email, firstName, lastName, password.length, phoneNumber, profilePhoto, stateName, streetAddress, submitting, username, zipCode]);
 
   const canSubmitDoctor = useMemo(() => {
     if (submitting) return false;
     return (
       username.trim().length > 0 &&
+      cin.trim().length > 0 &&
       firstName.trim().length > 0 &&
       lastName.trim().length > 0 &&
       email.trim().length > 0 &&
@@ -154,7 +158,7 @@ export default function SignupScreen() {
       specialtyCode.trim().length > 0 &&
       experience.trim().length > 0
     );
-  }, [birthDate, cityName, clinicPhoneNumber, countryName, email, experience, firstName, lastName, medicalLicense, password.length, phoneNumber, specialtyCode, stateName, streetAddress, submitting, username, zipCode]);
+  }, [birthDate, cin, cityName, clinicPhoneNumber, countryName, email, experience, firstName, lastName, medicalLicense, password.length, phoneNumber, specialtyCode, stateName, streetAddress, submitting, username, zipCode]);
 
   const canSubmit = userType === 'patient' ? canSubmitPatient : userType === 'doctor' ? canSubmitDoctor : canSubmitReceptionist;
 
@@ -182,7 +186,9 @@ export default function SignupScreen() {
 
   const buildFormData = () => {
     const form = new FormData();
+    form.append('Type', userType);
     form.append('Username', username.trim());
+    form.append('CIN', cin.trim());
     form.append('Password', password);
     form.append('Email', email.trim());
     form.append('PhoneNumber', phoneNumber.trim());
@@ -257,59 +263,10 @@ export default function SignupScreen() {
     setSubmitting(true);
 
     try {
-      if (userType === 'receptionist') {
-        if (profilePhoto) {
-          await apiFetch('/api/v1/auth/register/receptionist', {
-            method: 'POST',
-            body: buildFormData(),
-          });
-        } else {
-          await apiFetch('/api/v1/auth/register/receptionist', {
-            method: 'POST',
-            body: JSON.stringify({
-              username: username.trim(),
-              firstName: firstName.trim(),
-              firstNameAr: firstNameAr.trim() || undefined,
-              lastName: lastName.trim(),
-              lastNameAr: lastNameAr.trim() || undefined,
-              sex,
-              email: email.trim(),
-              password,
-              phoneNumber: phoneNumber.trim(),
-              birthDate: birthDate.trim(),
-              streetAddress: streetAddress.trim(),
-              streetAddressAr: streetAddressAr.trim() || undefined,
-              streetAddressFr: streetAddressFr.trim() || undefined,
-              cityName: cityName.trim(),
-              cityNameAr: cityNameAr.trim() || undefined,
-              cityNameFr: cityNameFr.trim() || undefined,
-              stateName: stateName.trim(),
-              stateNameAr: stateNameAr.trim() || undefined,
-              stateNameFr: stateNameFr.trim() || undefined,
-              zipCode: zipCode.trim(),
-              countryName: countryName.trim(),
-              countryNameAr: countryNameAr.trim() || undefined,
-              countryNameFr: countryNameFr.trim() || undefined,
-              bio: bio.trim() || undefined,
-              bioAr: bioAr.trim() || undefined,
-            }),
-          });
-        }
-      }
-
-      if (userType === 'doctor') {
-        await apiFetch('/api/v1/auth/register/doctor', {
-          method: 'POST',
-          body: buildFormData(),
-        });
-      }
-
-      if (userType === 'patient') {
-        await apiFetch('/api/v1/auth/register/patient', {
-          method: 'POST',
-          body: buildFormData(),
-        });
-      }
+      await apiFetch('/api/v1/auth/register', {
+        method: 'POST',
+        body: buildFormData(),
+      });
 
       const successBody =
         userType === 'doctor' || userType === 'patient'
@@ -473,6 +430,11 @@ export default function SignupScreen() {
             <View className="mt-4">
               <Text className="mb-2 text-sm font-semibold text-hc-muted">{t('auth.username', { defaultValue: 'Username' })}</Text>
               <TextInput className="rounded-2xl border border-hc-border bg-white px-4 py-3 text-base" value={username} onChangeText={setUsername} />
+            </View>
+
+            <View className="mt-4">
+              <Text className="mb-2 text-sm font-semibold text-hc-muted">{t('auth.cin', { defaultValue: 'CIN' })}</Text>
+              <TextInput className="rounded-2xl border border-hc-border bg-white px-4 py-3 text-base" value={cin} onChangeText={setCin} placeholder="AB123456" />
             </View>
 
             <View className="mt-4">

@@ -187,7 +187,7 @@ func (h *DoctorHandler) ResendVerificationEmail(c *gin.Context) {
 		return
 	}
 
-	isVerified, err := validators.IsUserAccountVerified(request.Email, "doctor_info", h.doctorService.GetDBPool())
+	isVerified, err := validators.IsUserAccountVerified(request.Email, h.doctorService.GetDBPool())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error checking verification status"})
 		return

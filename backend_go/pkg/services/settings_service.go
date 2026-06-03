@@ -65,21 +65,28 @@ func (s *SettingsService) GetUserByID(userID, userType string) (*models.Standard
 
 func (s *SettingsService) getPatientProfile(id uuid.UUID) (*models.Patient, error) {
 	var patient models.Patient
-	query := `SELECT email, phone_number,
-		first_name, COALESCE(first_name_ar, ''),
-		last_name, COALESCE(last_name_ar, ''),
-		TO_CHAR(birth_date, 'YYYY-MM-DD'),
-		COALESCE(bio, ''), COALESCE(bio_ar, ''),
-		sex,
-		location, COALESCE(location_ar, ''), COALESCE(location_fr, ''),
-		profile_photo_url,
-		street_address, COALESCE(street_address_ar, ''), COALESCE(street_address_fr, ''),
-		city_name, COALESCE(city_name_ar, ''), COALESCE(city_name_fr, ''),
-		zip_code,
-		country_name, COALESCE(country_name_ar, ''), COALESCE(country_name_fr, ''),
-		age,
-		COALESCE(state_name, '') as state_name, COALESCE(state_name_ar, '') as state_name_ar, COALESCE(state_name_fr, '') as state_name_fr
-		FROM patient_info WHERE patient_id = $1`
+	query := `
+		SELECT
+			COALESCE(a.email, p.email),
+			COALESCE(a.phone_number, p.phone_number),
+			COALESCE(a.first_name, p.first_name),
+			COALESCE(a.first_name_ar, p.first_name_ar),
+			COALESCE(a.last_name, p.last_name),
+			COALESCE(a.last_name_ar, p.last_name_ar),
+			TO_CHAR(p.birth_date, 'YYYY-MM-DD'),
+			COALESCE(p.bio, ''), COALESCE(p.bio_ar, ''),
+			p.sex,
+			COALESCE(p.location, ''), COALESCE(p.location_ar, ''), COALESCE(p.location_fr, ''),
+			COALESCE(p.profile_photo_url, ''),
+			COALESCE(p.street_address, ''), COALESCE(p.street_address_ar, ''), COALESCE(p.street_address_fr, ''),
+			p.city_name, COALESCE(p.city_name_ar, ''), COALESCE(p.city_name_fr, ''),
+			COALESCE(p.zip_code, ''),
+			p.country_name, COALESCE(p.country_name_ar, ''), COALESCE(p.country_name_fr, ''),
+			p.age,
+			COALESCE(p.state_name, '') as state_name, COALESCE(p.state_name_ar, '') as state_name_ar, COALESCE(p.state_name_fr, '') as state_name_fr
+		FROM patient_info p
+		LEFT JOIN accounts a ON a.account_id = p.account_id
+		WHERE p.patient_id = $1`
 
 	err := s.db.QueryRow(context.Background(), query, id).Scan(
 		&patient.Email,
@@ -135,14 +142,14 @@ func (s *SettingsService) getDoctorProfile(id uuid.UUID) (*models.Doctor, error)
 	var doctor models.Doctor
 	query := `
 		SELECT
-			email,
-			phone_number,
-			clinic_phone_number,
-			show_clinic_phone,
-			first_name,
-			COALESCE(first_name_ar, ''),
-			last_name,
-			COALESCE(last_name_ar, ''),
+			COALESCE(a.email, d.email),
+			COALESCE(a.phone_number, d.phone_number),
+			d.clinic_phone_number,
+			d.show_clinic_phone,
+			COALESCE(a.first_name, d.first_name),
+			COALESCE(a.first_name_ar, d.first_name_ar),
+			COALESCE(a.last_name, d.last_name),
+			COALESCE(a.last_name_ar, d.last_name_ar),
 			TO_CHAR(birth_date, 'YYYY-MM-DD'),
 			COALESCE(bio, ''),
 			COALESCE(bio_ar, ''), 
@@ -171,9 +178,10 @@ func (s *SettingsService) getDoctorProfile(id uuid.UUID) (*models.Doctor, error)
 			COALESCE(latitude, 0),
 			COALESCE(longitude, 0)
 		FROM 
-			doctor_info 
+			doctor_info d
+			LEFT JOIN accounts a ON a.account_id = d.account_id
 		WHERE 
-			doctor_id = $1`
+			d.doctor_id = $1`
 
 	var ratingScore sql.NullFloat64
 	err := s.db.QueryRow(context.Background(), query, id).Scan(
@@ -256,12 +264,12 @@ func (s *SettingsService) getReceptionistProfile(id uuid.UUID) (*models.Receptio
 	var birthDateStr *string
 	query := `
 		SELECT
-			email,
-			phone_number,
-			first_name,
-			COALESCE(first_name_ar, ''),
-			last_name,
-			COALESCE(last_name_ar, ''),
+			COALESCE(a.email, r.email),
+			COALESCE(a.phone_number, r.phone_number),
+			COALESCE(a.first_name, r.first_name),
+			COALESCE(a.first_name_ar, r.first_name_ar),
+			COALESCE(a.last_name, r.last_name),
+			COALESCE(a.last_name_ar, r.last_name_ar),
 			TO_CHAR(birth_date, 'YYYY-MM-DD'),
 			COALESCE(bio, ''),
 			COALESCE(bio_ar, ''),
@@ -289,9 +297,10 @@ func (s *SettingsService) getReceptionistProfile(id uuid.UUID) (*models.Receptio
 			created_at,
 			updated_at
 		FROM 
-			receptionists 
+			receptionists r
+			LEFT JOIN accounts a ON a.account_id = r.account_id
 		WHERE 
-			receptionist_id = $1`
+			r.receptionist_id = $1`
 
 	err := s.db.QueryRow(context.Background(), query, id).Scan(
 		&receptionist.Email,
@@ -449,6 +458,36 @@ func (s *SettingsService) updateUserInDatabase(userID, userType string, updateDa
 			updateData.StreetAddressFr, updateData.ZipCode, updateData.CityNameFr, updateData.StateNameFr, updateData.CountryNameFr)
 	}
 
+	var accountID uuid.UUID
+	switch userType {
+	case "patient":
+		err = s.db.QueryRow(context.Background(), `SELECT account_id FROM patient_info WHERE patient_id = $1`, id).Scan(&accountID)
+	case "doctor":
+		err = s.db.QueryRow(context.Background(), `SELECT account_id FROM doctor_info WHERE doctor_id = $1`, id).Scan(&accountID)
+	case "receptionist":
+		err = s.db.QueryRow(context.Background(), `SELECT account_id FROM receptionists WHERE receptionist_id = $1`, id).Scan(&accountID)
+	default:
+		return fmt.Errorf("invalid user type")
+	}
+	if err != nil {
+		return fmt.Errorf("failed to load account identity: %v", err)
+	}
+
+	if _, err := s.db.Exec(context.Background(), `
+		UPDATE accounts
+		SET
+			first_name = COALESCE($1, first_name),
+			first_name_ar = COALESCE($2, first_name_ar),
+			last_name = COALESCE($3, last_name),
+			last_name_ar = COALESCE($4, last_name_ar),
+			email = COALESCE($5, email),
+			phone_number = COALESCE($6, phone_number),
+			updated_at = NOW()
+		WHERE account_id = $7
+	`, nullIfEmpty(updateData.FirstName), nullIfEmpty(updateData.FirstNameAr), nullIfEmpty(updateData.LastName), nullIfEmpty(updateData.LastNameAr), nullIfEmpty(updateData.Email), nullIfEmpty(updateData.PhoneNumber), accountID); err != nil {
+		return fmt.Errorf("error updating account identity: %v", err)
+	}
+
 	var query string
 	var args []interface{}
 
@@ -456,45 +495,33 @@ func (s *SettingsService) updateUserInDatabase(userID, userType string, updateDa
 	case "patient":
 		if photoFileName != "" {
 			query = `
-				UPDATE 
-					patient_info 
-				SET 
-					first_name = $1,
-					first_name_ar = $2,
-					last_name = $3,
-					last_name_ar = $4,
-					email = $5,
-					phone_number = $6,
-					street_address = $7,
-					street_address_ar = $8,
-					street_address_fr = $9,
-					city_name = $10,
-					city_name_ar = $11,
-					city_name_fr = $12,
-					state_name = $13,
-					state_name_ar = $14,
-					state_name_fr = $15,
-					zip_code = $16,
-					country_name = $17,
-					country_name_ar = $18,
-					country_name_fr = $19,
-					location = $20,
-					location_ar = $21,
-					location_fr = $22,
-					bio = $23,
-					bio_ar = $24,
-					profile_photo_url = $25,
+				UPDATE
+					patient_info
+				SET
+					street_address = $1,
+					street_address_ar = $2,
+					street_address_fr = $3,
+					city_name = $4,
+					city_name_ar = $5,
+					city_name_fr = $6,
+					state_name = $7,
+					state_name_ar = $8,
+					state_name_fr = $9,
+					zip_code = $10,
+					country_name = $11,
+					country_name_ar = $12,
+					country_name_fr = $13,
+					location = $14,
+					location_ar = $15,
+					location_fr = $16,
+					bio = $17,
+					bio_ar = $18,
+					profile_photo_url = $19,
 					updated_at = NOW()
-				WHERE 
-					patient_id = $26`
+				WHERE
+					patient_id = $20`
 
 			args = []interface{}{
-				updateData.FirstName,
-				nullIfEmpty(updateData.FirstNameAr),
-				updateData.LastName,
-				nullIfEmpty(updateData.LastNameAr),
-				updateData.Email,
-				updateData.PhoneNumber,
 				updateData.StreetAddress,
 				nullIfEmpty(updateData.StreetAddressAr),
 				nullIfEmpty(updateData.StreetAddressFr),
@@ -518,44 +545,32 @@ func (s *SettingsService) updateUserInDatabase(userID, userType string, updateDa
 			}
 		} else {
 			query = `
-				UPDATE 
-					patient_info 
+				UPDATE
+					patient_info
 				SET
-					first_name = $1,
-					first_name_ar = $2,
-					last_name = $3,
-					last_name_ar = $4,
-					email = $5,
-					phone_number = $6,
-					street_address = $7,
-					street_address_ar = $8,
-					street_address_fr = $9,
-					city_name = $10,
-					city_name_ar = $11,
-					city_name_fr = $12,
-					state_name = $13,
-					state_name_ar = $14,
-					state_name_fr = $15,
-					zip_code = $16,
-					country_name = $17,
-					country_name_ar = $18,
-					country_name_fr = $19,
-					location = $20,
-					location_ar = $21,
-					location_fr = $22,
-					bio = $23,
-					bio_ar = $24,
+					street_address = $1,
+					street_address_ar = $2,
+					street_address_fr = $3,
+					city_name = $4,
+					city_name_ar = $5,
+					city_name_fr = $6,
+					state_name = $7,
+					state_name_ar = $8,
+					state_name_fr = $9,
+					zip_code = $10,
+					country_name = $11,
+					country_name_ar = $12,
+					country_name_fr = $13,
+					location = $14,
+					location_ar = $15,
+					location_fr = $16,
+					bio = $17,
+					bio_ar = $18,
 					updated_at = NOW()
-				WHERE 
-					patient_id = $25`
+				WHERE
+					patient_id = $19`
 
 			args = []interface{}{
-				updateData.FirstName,
-				nullIfEmpty(updateData.FirstNameAr),
-				updateData.LastName,
-				nullIfEmpty(updateData.LastNameAr),
-				updateData.Email,
-				updateData.PhoneNumber,
 				updateData.StreetAddress,
 				nullIfEmpty(updateData.StreetAddressAr),
 				nullIfEmpty(updateData.StreetAddressFr),
@@ -582,47 +597,34 @@ func (s *SettingsService) updateUserInDatabase(userID, userType string, updateDa
 		if photoFileName != "" {
 			query = `
 				UPDATE
-					doctor_info 
+					doctor_info
 				SET
-					first_name = $1,
-					first_name_ar = $2,
-					last_name = $3,
-					last_name_ar = $4,
-					email = $5,
-					phone_number = $6,
-					clinic_phone_number = CASE WHEN $7 = '' THEN clinic_phone_number ELSE $7 END,
-					show_clinic_phone = COALESCE($8,
-					show_clinic_phone),
-					street_address = $9,
-					street_address_ar = $10,
-					street_address_fr = $11,
-					city_name = $12,
-					city_name_ar = $13,
-					city_name_fr = $14,
-					state_name = $15,
-					state_name_ar = $16,
-					state_name_fr = $17,
-					zip_code = $18,
-					country_name = $19,
-					country_name_ar = $20,
-					country_name_fr = $21,
-					location = $22,
-					location_ar = $23,
-					location_fr = $24,
-					bio = $25,
-					bio_ar = $26,
-					bio_fr = $27,
-					profile_photo_url = $28,
+					clinic_phone_number = CASE WHEN $1 = '' THEN clinic_phone_number ELSE $1 END,
+					show_clinic_phone = COALESCE($2, show_clinic_phone),
+					street_address = $3,
+					street_address_ar = $4,
+					street_address_fr = $5,
+					city_name = $6,
+					city_name_ar = $7,
+					city_name_fr = $8,
+					state_name = $9,
+					state_name_ar = $10,
+					state_name_fr = $11,
+					zip_code = $12,
+					country_name = $13,
+					country_name_ar = $14,
+					country_name_fr = $15,
+					location = $16,
+					location_ar = $17,
+					location_fr = $18,
+					bio = $19,
+					bio_ar = $20,
+					bio_fr = $21,
+					profile_photo_url = $22,
 					updated_at = NOW()
-				WHERE 
-					doctor_id = $29`
+				WHERE
+					doctor_id = $23`
 			args = []interface{}{
-				updateData.FirstName,
-				nullIfEmpty(updateData.FirstNameAr),
-				updateData.LastName,
-				nullIfEmpty(updateData.LastNameAr),
-				updateData.Email,
-				updateData.PhoneNumber,
 				updateData.ClinicPhoneNumber,
 				updateData.ShowClinicPhone,
 				updateData.StreetAddress,
@@ -650,45 +652,32 @@ func (s *SettingsService) updateUserInDatabase(userID, userType string, updateDa
 		} else {
 			query = `
 				UPDATE
-					doctor_info 
+					doctor_info
 				SET
-					first_name = $1,
-					first_name_ar = $2,
-					last_name = $3,
-					last_name_ar = $4,
-					email = $5,
-					phone_number = $6,
-					clinic_phone_number = CASE WHEN $7 = '' THEN clinic_phone_number ELSE $7 END,
-					show_clinic_phone = COALESCE($8,
-					show_clinic_phone),
-					street_address = $9,
-					street_address_ar = $10,
-					street_address_fr = $11,
-					city_name = $12,
-					city_name_ar = $13,
-					city_name_fr = $14,
-					state_name = $15,
-					state_name_ar = $16,
-					state_name_fr = $17,
-					zip_code = $18,
-					country_name = $19,
-					country_name_ar = $20,
-					country_name_fr = $21,
-					location = $22,
-					location_ar = $23,
-					location_fr = $24,
-					bio = $25,
-					bio_ar = $26,
-					bio_fr = $27,
+					clinic_phone_number = CASE WHEN $1 = '' THEN clinic_phone_number ELSE $1 END,
+					show_clinic_phone = COALESCE($2, show_clinic_phone),
+					street_address = $3,
+					street_address_ar = $4,
+					street_address_fr = $5,
+					city_name = $6,
+					city_name_ar = $7,
+					city_name_fr = $8,
+					state_name = $9,
+					state_name_ar = $10,
+					state_name_fr = $11,
+					zip_code = $12,
+					country_name = $13,
+					country_name_ar = $14,
+					country_name_fr = $15,
+					location = $16,
+					location_ar = $17,
+					location_fr = $18,
+					bio = $19,
+					bio_ar = $20,
+					bio_fr = $21,
 					updated_at = NOW()
-				WHERE doctor_id = $28`
+				WHERE doctor_id = $22`
 			args = []interface{}{
-				updateData.FirstName,
-				nullIfEmpty(updateData.FirstNameAr),
-				updateData.LastName,
-				nullIfEmpty(updateData.LastNameAr),
-				updateData.Email,
-				updateData.PhoneNumber,
 				updateData.ClinicPhoneNumber,
 				updateData.ShowClinicPhone,
 				updateData.StreetAddress,
@@ -718,43 +707,31 @@ func (s *SettingsService) updateUserInDatabase(userID, userType string, updateDa
 		if photoFileName != "" {
 			query = `
 				UPDATE
-					receptionists 
-				SET 
-					first_name = $1,
-					first_name_ar = $2,
-					last_name = $3,
-					last_name_ar = $4,
-					email = $5,
-					phone_number = $6,
-					street_address = $7,
-					street_address_ar = $8,
-					street_address_fr = $9,
-					city_name = $10,
-					city_name_ar = $11,
-					city_name_fr = $12,
-					state_name = $13,
-					state_name_ar = $14,
-					state_name_fr = $15,
-					zip_code = $16,
-					country_name = $17,
-					country_name_ar = $18,
-					country_name_fr = $19,
-					location = $20,
-					location_ar = $21,
-					location_fr = $22,
-					bio = $23,
-					bio_ar = $24,
-					profile_photo_url = $25,
+					receptionists
+				SET
+					street_address = $1,
+					street_address_ar = $2,
+					street_address_fr = $3,
+					city_name = $4,
+					city_name_ar = $5,
+					city_name_fr = $6,
+					state_name = $7,
+					state_name_ar = $8,
+					state_name_fr = $9,
+					zip_code = $10,
+					country_name = $11,
+					country_name_ar = $12,
+					country_name_fr = $13,
+					location = $14,
+					location_ar = $15,
+					location_fr = $16,
+					bio = $17,
+					bio_ar = $18,
+					profile_photo_url = $19,
 					updated_at = NOW()
 				WHERE
-					receptionist_id = $26`
+					receptionist_id = $20`
 			args = []interface{}{
-				updateData.FirstName,
-				nullIfEmpty(updateData.FirstNameAr),
-				updateData.LastName,
-				nullIfEmpty(updateData.LastNameAr),
-				updateData.Email,
-				updateData.PhoneNumber,
 				updateData.StreetAddress,
 				nullIfEmpty(updateData.StreetAddressAr),
 				nullIfEmpty(updateData.StreetAddressFr),
@@ -779,42 +756,30 @@ func (s *SettingsService) updateUserInDatabase(userID, userType string, updateDa
 		} else {
 			query = `
 				UPDATE
-					receptionists 
-				SET 
-					first_name = $1,
-					first_name_ar = $2,
-					last_name = $3,
-					last_name_ar = $4,
-					email = $5,
-					phone_number = $6,
-					street_address = $7,
-					street_address_ar = $8,
-					street_address_fr = $9,
-					city_name = $10,
-					city_name_ar = $11,
-					city_name_fr = $12,
-					state_name = $13,
-					state_name_ar = $14,
-					state_name_fr = $15,
-					zip_code = $16,
-					country_name = $17,
-					country_name_ar = $18,
-					country_name_fr = $19,
-					location = $20,
-					location_ar = $21,
-					location_fr = $22,
-					bio = $23,
-					bio_ar = $24,
+					receptionists
+				SET
+					street_address = $1,
+					street_address_ar = $2,
+					street_address_fr = $3,
+					city_name = $4,
+					city_name_ar = $5,
+					city_name_fr = $6,
+					state_name = $7,
+					state_name_ar = $8,
+					state_name_fr = $9,
+					zip_code = $10,
+					country_name = $11,
+					country_name_ar = $12,
+					country_name_fr = $13,
+					location = $14,
+					location_ar = $15,
+					location_fr = $16,
+					bio = $17,
+					bio_ar = $18,
 					updated_at = NOW()
 				WHERE
-					receptionist_id = $25`
+					receptionist_id = $19`
 			args = []interface{}{
-				updateData.FirstName,
-				nullIfEmpty(updateData.FirstNameAr),
-				updateData.LastName,
-				nullIfEmpty(updateData.LastNameAr),
-				updateData.Email,
-				updateData.PhoneNumber,
 				updateData.StreetAddress,
 				nullIfEmpty(updateData.StreetAddressAr),
 				nullIfEmpty(updateData.StreetAddressFr),

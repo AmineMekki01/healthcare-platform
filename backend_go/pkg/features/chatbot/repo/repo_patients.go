@@ -38,7 +38,7 @@ func (r *ChatbotRepo) SearchPatients(ctx context.Context, doctorID, query string
 		INNER JOIN appointments a ON p.patient_id = a.patient_id
 		WHERE a.doctor_id = $1
 		  AND p.is_verified = true
-		  AND COALESCE(a.is_doctor_patient, false) = false
+		 
 	`
 
 	args := []interface{}{doctorID}

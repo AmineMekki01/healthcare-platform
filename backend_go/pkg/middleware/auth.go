@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -71,10 +73,61 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		accountID, _ := claims["accountId"].(string)
+		activeRole, _ := claims["activeRole"].(string)
+		roles := extractStringSliceClaim(claims["roles"])
+		if activeRole == "" {
+			activeRole = userType
+		}
+
 		c.Set("userId", userID)
 		c.Set("userType", userType)
+		if accountID != "" {
+			c.Set("accountId", accountID)
+		}
+		c.Set("activeRole", activeRole)
+		c.Set("roles", roles)
+		if profileIDs := extractProfileIDs(claims["profileIdsByRole"]); profileIDs != nil {
+			c.Set("profileIdsByRole", profileIDs)
+		}
 		c.Next()
 	}
+}
+
+func extractStringSliceClaim(raw any) []string {
+	values, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if str, ok := value.(string); ok && str != "" {
+			result = append(result, str)
+		}
+	}
+	return result
+}
+
+func extractProfileIDs(raw any) map[string]uuid.UUID {
+	claims, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	result := make(map[string]uuid.UUID)
+	for _, key := range []string{"doctorId", "patientId", "receptionistId"} {
+		if value, ok := claims[key].(string); ok && strings.TrimSpace(value) != "" {
+			if parsed, err := uuid.Parse(value); err == nil {
+				result[key] = parsed
+			}
+		}
+	}
+
+	if len(result) == 0 {
+		return nil
+	}
+
+	return result
 }
 
 func tokenFromWSProtocolHeader(header string) string {

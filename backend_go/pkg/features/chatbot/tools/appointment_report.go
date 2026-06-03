@@ -74,7 +74,7 @@ func (t *AppointmentReportTool) executeInternal(ctx context.Context, appointment
 		JOIN appointments a ON a.appointment_id = mr.appointment_id
 		WHERE mr.appointment_id = $1
 		  AND a.doctor_id = $2
-		  AND COALESCE(a.is_doctor_patient, false) = false
+		 
 		ORDER BY mr.created_at DESC
 	`
 

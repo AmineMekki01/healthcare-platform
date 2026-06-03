@@ -19,7 +19,6 @@ type Service interface {
 	CreateReservation(reservation models.Reservation) error
 	GetAppointmentStatistics(userID string, userType string) (map[string]int, error)
 	GetReservations(userID, userType, timezone string) ([]models.Reservation, error)
-	GetReservationsWithViewAs(userID, userType, timezone, viewAs string) ([]models.Reservation, error)
 	CancelAppointment(appointmentID uuid.UUID, canceledBy, cancellationReason string) error
 	GetAppointmentByID(appointmentID string) (*models.Reservation, error)
 	CreateReport(report models.MedicalReport) (*models.MedicalReport, error)

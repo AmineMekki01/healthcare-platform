@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"fmt"
-	"log"
 	"mime/multipart"
 	"net/http"
 
@@ -39,27 +38,6 @@ func (h *ReceptionistHandler) RegisterReceptionist(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"receptionist": receptionist,
-	})
-}
-
-func (h *ReceptionistHandler) LoginReceptionist(c *gin.Context) {
-	var req models.ReceptionistLoginRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
-		return
-	}
-
-	receptionist, accessToken, refreshToken, err := h.receptionistService.LoginReceptionist(req.Email, req.Password)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-		return
-	}
-	log.Println("LoginReceptionist rece handeler: ", receptionist)
-
-	c.JSON(http.StatusOK, gin.H{
-		"receptionist": receptionist,
-		"accessToken":  accessToken,
-		"refreshToken": refreshToken,
 	})
 }
 

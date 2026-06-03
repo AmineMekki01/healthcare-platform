@@ -114,7 +114,7 @@ func (t *PatientDocumentsTool) executeInternal(ctx context.Context, patientID, d
 			FROM appointments a
 			WHERE a.patient_id = folder_file_info.patient_id
 			  AND a.doctor_id = $2
-			  AND COALESCE(a.is_doctor_patient, false) = false
+			 
 		)
 	`
 

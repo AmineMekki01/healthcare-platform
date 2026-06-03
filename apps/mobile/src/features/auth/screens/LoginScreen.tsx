@@ -4,7 +4,7 @@ import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'r
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
-import { useAuth, UserType } from '@/shared/auth';
+import { useAuth } from '@/shared/auth';
 import { canOverrideApiBaseUrl, getApiBaseUrl, persistApiBaseUrl } from '@/lib/config';
 import { setAppLanguage } from '@/lib/i18n';
 
@@ -21,29 +21,6 @@ const accountTypeCardShadowStyle =
     ? { boxShadow: '0px 8px 14px rgba(0, 0, 0, 0.06)' }
     : { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } };
 
-const TypeButton = ({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) => {
-  return (
-    <Pressable
-      className={
-        active
-          ? 'rounded-2xl bg-hc-primary px-3 py-3'
-          : 'rounded-2xl bg-hc-surface px-3 py-3'
-      }
-      onPress={onPress}
-    >
-      <Text className={active ? 'text-center font-extrabold text-white' : 'text-center font-extrabold text-hc-text'}>{label}</Text>
-    </Pressable>
-  );
-};
-
 export default function LoginScreen() {
   const router = useRouter();
   const { login } = useAuth();
@@ -52,7 +29,6 @@ export default function LoginScreen() {
   const [apiBaseUrl, setApiBaseUrl] = useState(getApiBaseUrl());
   const showApiOverride = canOverrideApiBaseUrl();
 
-  const [userType, setUserType] = useState<UserType>('patient');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -68,7 +44,7 @@ export default function LoginScreen() {
     setError(null);
 
     try {
-      await login({ email: email.trim(), password, userType });
+      await login({ email: email.trim(), password });
       if (Platform.OS === 'web') {
         router.replace('/');
       } else {
@@ -80,11 +56,6 @@ export default function LoginScreen() {
       setSubmitting(false);
     }
   };
-
-  const userTypeLabel = useMemo(() => {
-    const key = `auth.${userType}` as any;
-    return t(key, { defaultValue: userType });
-  }, [t, userType]);
 
   const onForgotPassword = () => {
     Alert.alert(t('auth.forgotPassword.title', { defaultValue: 'Forgot password?' }), t('auth.forgotPassword.body', { defaultValue: 'Password reset is not available yet.' }));
@@ -107,7 +78,7 @@ export default function LoginScreen() {
 
         <Text className="mt-6 text-4xl font-extrabold text-hc-text">{t('auth.signIn', { defaultValue: 'Sign in' })}</Text>
         <Text className="mt-2 text-base font-semibold text-hc-muted">
-          {t('auth.subtitle', { defaultValue: 'Welcome back! Please choose your account type and sign in.' })}
+          {t('auth.subtitle', { defaultValue: 'Welcome back! Please sign in to continue.' })}
         </Text>
 
         <View className="mt-5 flex-row gap-2">
@@ -122,24 +93,7 @@ export default function LoginScreen() {
           className="rounded-3xl bg-hc-surface p-5"
           style={accountTypeCardShadowStyle}
         >
-          <Text className="text-base font-extrabold text-hc-text">{t('auth.accountType', { defaultValue: 'Account Type' })}</Text>
-          <View className="mt-4 flex-row flex-wrap -mx-1">
-            <View className="w-1/2 p-1">
-              <TypeButton label={t('auth.patient', { defaultValue: 'Patient' })} active={userType === 'patient'} onPress={() => setUserType('patient')} />
-            </View>
-            <View className="w-1/2 p-1">
-              <TypeButton label={t('auth.doctor', { defaultValue: 'Doctor' })} active={userType === 'doctor'} onPress={() => setUserType('doctor')} />
-            </View>
-            <View className="w-1/2 p-1">
-              <TypeButton
-                label={t('auth.receptionist', { defaultValue: 'Receptionist' })}
-                active={userType === 'receptionist'}
-                onPress={() => setUserType('receptionist')}
-              />
-            </View>
-          </View>
-
-          <View className="mt-7">
+          <View>
             <Text className="text-base font-extrabold text-hc-text">{t('auth.loginDetails', { defaultValue: 'Login Details' })}</Text>
 
             <View className="mt-4">

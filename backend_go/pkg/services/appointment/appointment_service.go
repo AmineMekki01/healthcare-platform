@@ -473,7 +473,7 @@ func (s *AppointmentService) GetDoctorWeeklySchedule(doctorId string, rangeStart
 	}
 	defer rows.Close()
 
-	var reservations []models.Reservation
+	reservations := make([]models.Reservation, 0)
 	for rows.Next() {
 		var reservation models.Reservation
 
@@ -517,7 +517,7 @@ func (s *AppointmentService) CreateReservation(reservation models.Reservation) e
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	_, err = tx.Exec(context.Background(),
-		"INSERT INTO appointments (appointment_id, appointment_start, appointment_end, doctor_id, patient_id, title, notes, is_doctor_patient) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+		"INSERT INTO appointments (appointment_id, appointment_start, appointment_end, doctor_id, patient_id, title, notes) VALUES ($1, $2, $3, $4, $5, $6, $7)",
 		reservation.AppointmentID,
 		reservation.AppointmentStart,
 		reservation.AppointmentEnd,
@@ -525,7 +525,6 @@ func (s *AppointmentService) CreateReservation(reservation models.Reservation) e
 		reservation.PatientID,
 		reservation.Title,
 		reservation.Notes,
-		reservation.IsDoctorPatient,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to insert appointment: %v", err)
@@ -589,37 +588,20 @@ func (s *AppointmentService) GetAppointmentStatistics(userID string, userType st
 }
 
 func (s *AppointmentService) GetReservations(userID, userType, timezone string) ([]models.Reservation, error) {
-	return s.GetReservationsWithViewAs(userID, userType, timezone, "")
-}
-
-func (s *AppointmentService) GetReservationsWithViewAs(userID, userType, timezone, viewAs string) ([]models.Reservation, error) {
 	if userID == "" || userType == "" {
 		log.Println("Bad Request: userID and userType are required")
 		return nil, fmt.Errorf("userID and userType are required")
 	}
 
-	var reservations []models.Reservation
+	reservations := make([]models.Reservation, 0)
 
 	switch userType {
 	case "patient":
 		reservations = s.getPatientReservations(userID, timezone)
 	case "receptionist":
-		if viewAs == "receptionist" {
-			reservations = s.getReceptionistReservationsAsReceptionist(userID, timezone)
-		} else {
-			reservations = s.getReceptionistReservationsAsReceptionist(userID, timezone)
-		}
+		reservations = s.getReceptionistReservationsAsReceptionist(userID, timezone)
 	case "doctor":
-		switch viewAs {
-		case "patient":
-			reservations = s.getDoctorReservationsAsPatient(userID, timezone)
-		case "doctor":
-			reservations = s.getDoctorReservationsAsDoctor(userID, timezone)
-		default:
-			doctorReservations := s.getDoctorReservationsAsDoctor(userID, timezone)
-			patientReservations := s.getDoctorReservationsAsPatient(userID, timezone)
-			reservations = append(doctorReservations, patientReservations...)
-		}
+		reservations = s.getDoctorReservationsAsDoctor(userID, timezone)
 	}
 	log.Println("Reservations:", reservations)
 	return reservations, nil
@@ -661,7 +643,6 @@ func (s *AppointmentService) getReceptionistReservationsAsReceptionist(reception
 			END AS age,
 			appointments.patient_id,
 			doctor_info.doctor_id,
-			appointments.is_doctor_patient,
 			appointments.canceled,
 			appointments.canceled_by,
 			appointments.cancellation_reason,
@@ -690,7 +671,7 @@ func (s *AppointmentService) getReceptionistReservationsAsReceptionist(reception
 	}
 	defer rows.Close()
 
-	var reservations []models.Reservation
+	reservations := make([]models.Reservation, 0)
 	for rows.Next() {
 		var r models.Reservation
 		err := rows.Scan(
@@ -709,7 +690,6 @@ func (s *AppointmentService) getReceptionistReservationsAsReceptionist(reception
 			&r.Age,
 			&r.PatientID,
 			&r.DoctorID,
-			&r.IsDoctorPatient,
 			&r.Canceled,
 			&r.CanceledBy,
 			&r.CancellationReason,
@@ -746,7 +726,6 @@ func (s *AppointmentService) getPatientReservations(userID, timezone string) []m
 			patient_info.age,
 			patient_info.patient_id,
 			doctor_info.doctor_id,
-			appointments.is_doctor_patient,
 			appointments.canceled,
 			appointments.canceled_by,
 			appointments.cancellation_reason,
@@ -771,7 +750,7 @@ func (s *AppointmentService) getPatientReservations(userID, timezone string) []m
 	}
 	defer rows.Close()
 
-	var reservations []models.Reservation
+	reservations := make([]models.Reservation, 0)
 	for rows.Next() {
 		var r models.Reservation
 		err := rows.Scan(
@@ -790,7 +769,6 @@ func (s *AppointmentService) getPatientReservations(userID, timezone string) []m
 			&r.Age,
 			&r.PatientID,
 			&r.DoctorID,
-			&r.IsDoctorPatient,
 			&r.Canceled,
 			&r.CanceledBy,
 			&r.CancellationReason,
@@ -831,7 +809,6 @@ func (s *AppointmentService) getDoctorReservationsAsDoctor(userID, timezone stri
 			END AS age,
 			appointments.patient_id,
 			doctor_info.doctor_id,
-			appointments.is_doctor_patient,
 			appointments.canceled,
 			appointments.canceled_by,
 			appointments.cancellation_reason,
@@ -860,7 +837,7 @@ func (s *AppointmentService) getDoctorReservationsAsDoctor(userID, timezone stri
 	}
 	defer rows.Close()
 
-	var reservations []models.Reservation
+	reservations := make([]models.Reservation, 0)
 	for rows.Next() {
 		var r models.Reservation
 		err := rows.Scan(
@@ -879,7 +856,6 @@ func (s *AppointmentService) getDoctorReservationsAsDoctor(userID, timezone stri
 			&r.Age,
 			&r.PatientID,
 			&r.DoctorID,
-			&r.IsDoctorPatient,
 			&r.Canceled,
 			&r.CanceledBy,
 			&r.CancellationReason,
@@ -916,7 +892,6 @@ func (s *AppointmentService) getDoctorReservationsAsPatient(userID, timezone str
 			patient_doctor.age,
 			appointments.patient_id,
 			appointments.doctor_id,
-			appointments.is_doctor_patient,
 			appointments.canceled,
 			appointments.canceled_by,
 			appointments.cancellation_reason,
@@ -938,7 +913,7 @@ func (s *AppointmentService) getDoctorReservationsAsPatient(userID, timezone str
 	}
 	defer rows.Close()
 
-	var reservations []models.Reservation
+	reservations := make([]models.Reservation, 0)
 	for rows.Next() {
 		var r models.Reservation
 		err := rows.Scan(
@@ -957,7 +932,6 @@ func (s *AppointmentService) getDoctorReservationsAsPatient(userID, timezone str
 			&r.Age,
 			&r.PatientID,
 			&r.DoctorID,
-			&r.IsDoctorPatient,
 			&r.Canceled,
 			&r.CanceledBy,
 			&r.CancellationReason,
@@ -1032,7 +1006,6 @@ func (s *AppointmentService) GetAppointmentByID(appointmentID string) (*models.R
 			apt.notes,
 			apt.patient_id::text,
 			apt.doctor_id::text,
-			apt.is_doctor_patient,
 			apt.canceled,
 			apt.canceled_by,
 			apt.cancellation_reason,
@@ -1073,7 +1046,6 @@ func (s *AppointmentService) GetAppointmentByID(appointmentID string) (*models.R
 		&appointment.Notes,
 		&appointment.PatientID,
 		&appointment.DoctorID,
-		&appointment.IsDoctorPatient,
 		&appointment.Canceled,
 		&appointment.CanceledBy,
 		&appointment.CancellationReason,

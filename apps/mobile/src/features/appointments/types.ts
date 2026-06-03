@@ -16,7 +16,6 @@ export type Reservation = {
   notes: string | null;
   patientId: string;
   doctorId: string;
-  isDoctorPatient: boolean;
   canceled: boolean;
   canceledBy: string | null;
   cancellationReason: string | null;
@@ -42,7 +41,6 @@ export type CreateReservationInput = {
   patientId: string;
   title?: string;
   notes?: string;
-  isDoctorPatient?: boolean;
 };
 
 export type CancelAppointmentInput = {

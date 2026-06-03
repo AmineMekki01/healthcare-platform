@@ -92,36 +92,12 @@ func (s *AuthService) ActivateAccount(token string) error {
 		return err
 	}
 
-	updated := false
-
-	patientTag, err := tx.Exec(ctx, "UPDATE patient_info SET is_verified = true WHERE email = $1", email)
+	accountTag, err := tx.Exec(ctx, "UPDATE accounts SET email_verified = true WHERE email = $1", email)
 	if err != nil {
-		log.Println("Error updating patient verification status:", err)
+		log.Println("Error updating account verification status:", err)
 		return fmt.Errorf("failed to verify account")
 	}
-	if patientTag.RowsAffected() > 0 {
-		updated = true
-	}
-
-	doctorTag, err := tx.Exec(ctx, "UPDATE doctor_info SET is_verified = true WHERE email = $1", email)
-	if err != nil {
-		log.Println("Error updating doctor verification status:", err)
-		return fmt.Errorf("failed to verify account")
-	}
-	if doctorTag.RowsAffected() > 0 {
-		updated = true
-	}
-
-	receptionistTag, err := tx.Exec(ctx, "UPDATE receptionists SET email_verified = true WHERE email = $1", email)
-	if err != nil {
-		log.Println("Error updating receptionist verification status:", err)
-		return fmt.Errorf("failed to verify account")
-	}
-	if receptionistTag.RowsAffected() > 0 {
-		updated = true
-	}
-
-	if !updated {
+	if accountTag.RowsAffected() == 0 {
 		return fmt.Errorf("user not found")
 	}
 
@@ -144,7 +120,7 @@ func (s *AuthService) RequestPasswordReset(email string) error {
 
 	var userExists bool
 	err := s.db.QueryRow(context.Background(),
-		"SELECT EXISTS(SELECT 1 FROM patient_info WHERE email = $1) OR EXISTS(SELECT 1 FROM doctor_info WHERE email = $1) OR EXISTS(SELECT 1 FROM receptionists WHERE email = $1)",
+		"SELECT EXISTS(SELECT 1 FROM accounts WHERE email = $1)",
 		email).Scan(&userExists)
 	if err != nil {
 		log.Printf("Error checking user existence: %v", err)
@@ -222,36 +198,14 @@ func (s *AuthService) UpdatePassword(token, newPassword string) error {
 		return err
 	}
 
-	updatedRows := int64(0)
-
-	patientTag, err := tx.Exec(ctx,
-		"UPDATE patient_info SET hashed_password = $1, updated_at = NOW() WHERE email = $2",
+	accountTag, err := tx.Exec(ctx,
+		"UPDATE accounts SET hashed_password = $1, updated_at = NOW() WHERE email = $2",
 		string(hashedPassword), email)
 	if err != nil {
-		log.Printf("Error updating patient password: %v", err)
+		log.Printf("Error updating account password: %v", err)
 		return fmt.Errorf("failed to update password")
 	}
-	updatedRows += patientTag.RowsAffected()
-
-	doctorTag, err := tx.Exec(ctx,
-		"UPDATE doctor_info SET hashed_password = $1, updated_at = NOW() WHERE email = $2",
-		string(hashedPassword), email)
-	if err != nil {
-		log.Printf("Error updating doctor password: %v", err)
-		return fmt.Errorf("failed to update password")
-	}
-	updatedRows += doctorTag.RowsAffected()
-
-	receptionistTag, err := tx.Exec(ctx,
-		"UPDATE receptionists SET hashed_password = $1, updated_at = NOW() WHERE email = $2",
-		string(hashedPassword), email)
-	if err != nil {
-		log.Printf("Error updating receptionist password: %v", err)
-		return fmt.Errorf("failed to update password")
-	}
-	updatedRows += receptionistTag.RowsAffected()
-
-	if updatedRows == 0 {
+	if accountTag.RowsAffected() == 0 {
 		return fmt.Errorf("user not found")
 	}
 
