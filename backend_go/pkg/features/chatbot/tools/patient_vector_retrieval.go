@@ -271,7 +271,7 @@ func (t *PatientVectorRetrievalTool) ensureDoctorPatientAccess(ctx context.Conte
 			FROM appointments a
 			WHERE a.patient_id = $1
 			  AND a.doctor_id = $2
-			  AND COALESCE(a.is_doctor_patient, false) = false
+			 
 		)
 	`
 

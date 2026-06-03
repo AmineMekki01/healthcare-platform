@@ -138,7 +138,6 @@ func TestCreateReservation_Unit(t *testing.T) {
 		AppointmentStart: time.Now().Add(24 * time.Hour),
 		AppointmentEnd:   time.Now().Add(24 * time.Hour).Add(30 * time.Minute),
 		Title:            "Test Appointment",
-		IsDoctorPatient:  false,
 	}
 
 	body, _ := json.Marshal(reservation)

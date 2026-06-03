@@ -8,9 +8,9 @@ import (
 	"log"
 	"time"
 
-	"healthcare_backend/pkg/auth"
 	"healthcare_backend/pkg/config"
 	"healthcare_backend/pkg/models"
+	serviceauth "healthcare_backend/pkg/services/auth"
 	"healthcare_backend/pkg/utils"
 	"healthcare_backend/pkg/utils/validators"
 
@@ -37,7 +37,7 @@ func (s *PatientService) GetDBPool() *pgxpool.Pool {
 
 func (s *PatientService) EmailExists(email string) (bool, error) {
 	var existingEmail string
-	err := s.db.QueryRow(context.Background(), "SELECT email FROM patient_info WHERE email = $1", email).Scan(&existingEmail)
+	err := s.db.QueryRow(context.Background(), "SELECT email FROM accounts WHERE email = $1", email).Scan(&existingEmail)
 	if err != nil {
 		if err.Error() == "no rows in result set" {
 			return false, nil
@@ -83,6 +83,25 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 		return fmt.Errorf("username already exists")
 	}
 
+	accountSvc := serviceauth.NewAuthService(s.db, s.cfg)
+	account, err := accountSvc.GetOrCreateAccount(
+		context.Background(),
+		patient.CIN,
+		patient.Email,
+		patient.FirstName,
+		patient.FirstNameAr,
+		patient.LastName,
+		patient.LastNameAr,
+		patient.PhoneNumber,
+		patient.Password,
+		false,
+	)
+	if err != nil {
+		return fmt.Errorf("error preparing account: %v", err)
+	}
+	patient.AccountID = account.AccountID
+	patient.CIN = account.CIN
+
 	saltBytes := make([]byte, 16)
 	_, err = rand.Read(saltBytes)
 	if err != nil {
@@ -116,13 +135,10 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 	query := `
 		INSERT INTO patient_info (
 			patient_id, username,
-			first_name, first_name_ar,
-			last_name, last_name_ar,
 			age, sex,
 			hashed_password, salt,
 			created_at, updated_at,
 			bio, bio_ar,
-			email, phone_number,
 			street_address, street_address_ar, street_address_fr,
 			city_name, city_name_ar, city_name_fr,
 			state_name, state_name_ar, state_name_fr,
@@ -130,19 +146,16 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 			country_name, country_name_ar, country_name_fr,
 			birth_date,
 			location, location_ar, location_fr,
+			account_id,
 			profile_photo_url
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-			$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35
+			$21, $22, $23, $24, $25, $26, $27, $28, $29
 		)`
 
 	_, err = s.db.Exec(context.Background(), query,
 		patient.PatientID,
 		patient.Username,
-		patient.FirstName,
-		nullIfEmpty(patient.FirstNameAr),
-		patient.LastName,
-		nullIfEmpty(patient.LastNameAr),
 		patient.Age,
 		patient.Sex,
 		string(hashedPassword),
@@ -151,8 +164,6 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 		time.Now(),
 		patient.Bio,
 		nullIfEmpty(patient.BioAr),
-		patient.Email,
-		patient.PhoneNumber,
 		patient.StreetAddress,
 		nullIfEmpty(patient.StreetAddressAr),
 		nullIfEmpty(patient.StreetAddressFr),
@@ -170,6 +181,7 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 		patient.Location,
 		nullIfEmpty(patient.LocationAr),
 		nullIfEmpty(patient.LocationFr),
+		patient.AccountID,
 		patient.ProfilePictureURL,
 	)
 
@@ -180,87 +192,40 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 	return nil
 }
 
-func (s *PatientService) LoginPatient(email, password string) (*models.Patient, string, string, error) {
-	var isVerified bool
-	err := s.db.QueryRow(context.Background(), "SELECT is_verified FROM patient_info WHERE email = $1", email).Scan(&isVerified)
-	if err != nil {
-		log.Println("Account not found")
-		return nil, "", "", fmt.Errorf("account not found")
-	}
-
-	if !isVerified {
-		log.Println("Account not verified")
-		return nil, "", "", fmt.Errorf("account not verified")
-	}
-
-	var patient models.Patient
-	var hashedPassword string
-	err = s.db.QueryRow(context.Background(),
-		"SELECT patient_id, email, hashed_password, first_name, COALESCE(first_name_ar, ''), last_name, COALESCE(last_name_ar, ''), COALESCE(profile_photo_url, '') FROM patient_info WHERE email = $1",
-		email).Scan(&patient.PatientID, &patient.Email, &hashedPassword, &patient.FirstName, &patient.FirstNameAr, &patient.LastName, &patient.LastNameAr, &patient.ProfilePictureURL)
-
-	if err != nil {
-		log.Println("Error fetching patient: ", err)
-		return nil, "", "", fmt.Errorf("no account found")
-	}
-
-	err = bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
-	if err != nil {
-		log.Println("Invalid password")
-		return nil, "", "", fmt.Errorf("invalid password")
-	}
-
-	if patient.ProfilePictureURL != "" {
-		presignedURL, presignErr := utils.GeneratePresignedObjectURL(patient.ProfilePictureURL)
-		if presignErr != nil {
-			log.Printf("Warning: failed to generate presigned URL for profile picture: %v", presignErr)
-		} else {
-			patient.ProfilePictureURL = presignedURL
-		}
-	}
-
-	userIdString := patient.PatientID.String()
-	accessToken, refreshToken, err := auth.GenerateTokenPair(userIdString, "patient")
-	if err != nil {
-		log.Println("Failed to generate token")
-		return nil, "", "", fmt.Errorf("failed to generate token: %v", err)
-	}
-
-	return &patient, accessToken, refreshToken, nil
-}
-
 func (s *PatientService) GetPatientProfile(patientID string) (*models.Patient, error) {
 	var patient models.Patient
 
 	query := `
 		SELECT
-			email,
-			phone_number,
-			first_name,
-			COALESCE(first_name_ar, ''),
-			last_name,
-			COALESCE(last_name_ar, ''),
-			TO_CHAR(birth_date, 'YYYY-MM-DD'),
-			COALESCE(bio, ''), COALESCE(bio_ar, ''),
-			sex,
-			COALESCE(location, ''),
-			COALESCE(location_ar, ''),
-			COALESCE(location_fr, ''),
-			profile_photo_url,
-			COALESCE(street_address, ''),
-			COALESCE(street_address_ar, ''),
-			COALESCE(street_address_fr, ''),
-			city_name, COALESCE(city_name_ar, ''),
-			COALESCE(city_name_fr, ''),
-			COALESCE(state_name, ''),
-			COALESCE(state_name_ar, ''),
-			COALESCE(state_name_fr, ''),
-			COALESCE(zip_code, ''),
-			country_name,
-			COALESCE(country_name_ar, ''),
-			COALESCE(country_name_fr, ''),
-			age
-		FROM patient_info WHERE patient_id = $1`
+			COALESCE(a.email, p.email),
+			COALESCE(a.phone_number, p.phone_number),
+			COALESCE(a.first_name, p.first_name),
+			COALESCE(a.first_name_ar, p.first_name_ar),
+			COALESCE(a.last_name, p.last_name),
+			COALESCE(a.last_name_ar, p.last_name_ar),
+			TO_CHAR(p.birth_date, 'YYYY-MM-DD'),
+			COALESCE(p.bio, ''), COALESCE(p.bio_ar, ''),
+			p.sex,
+			COALESCE(p.location, ''),
+			COALESCE(p.location_ar, ''),
+			COALESCE(p.location_fr, ''),
+			p.profile_photo_url,
+			COALESCE(p.street_address, ''),
+			COALESCE(p.street_address_ar, ''),
+			COALESCE(p.street_address_fr, ''),
+			p.city_name, COALESCE(p.city_name_ar, ''),
+			COALESCE(p.city_name_fr, ''),
+			COALESCE(p.state_name, ''),
+			COALESCE(p.state_name_ar, ''),
+			COALESCE(p.state_name_fr, ''),
+			COALESCE(p.zip_code, ''),
+			p.country_name,
+			COALESCE(p.country_name_ar, ''),
+			COALESCE(p.country_name_fr, ''),
+			p.age
+		FROM patient_info p
+		LEFT JOIN accounts a ON a.account_id = p.account_id
+		WHERE p.patient_id = $1`
 
 	err := s.db.QueryRow(context.Background(), query, patientID).Scan(
 		&patient.Email,
@@ -401,7 +366,7 @@ func (s *PatientService) VerifyPatient(token string) error {
 		return fmt.Errorf("invalid or expired verification token")
 	}
 
-	query := "UPDATE patient_info SET is_verified = true WHERE email = $1"
+	query := "UPDATE accounts SET email_verified = true WHERE email = $1"
 	result, err := s.db.Exec(context.Background(), query, email)
 	if err != nil {
 		return fmt.Errorf("error verifying patient: %v", err)
@@ -424,7 +389,7 @@ func (s *PatientService) GetPatientAppointments(patientID string, limit, offset 
 				d.first_name as doctor_first_name, d.last_name as doctor_last_name,
 				d.specialty_code, p.first_name as patient_first_name,
 				p.last_name as patient_last_name, p.age,
-				a.is_doctor_patient, a.canceled, a.canceled_by,
+				a.canceled, a.canceled_by,
 				a.cancellation_reason, a.cancellation_timestamp,
 				EXISTS(SELECT 1 FROM medical_reports mr WHERE mr.appointment_id = a.appointment_id) AS report_exists
 			FROM appointments a
@@ -447,7 +412,7 @@ func (s *PatientService) GetPatientAppointments(patientID string, limit, offset 
 			&r.AppointmentID, &r.AppointmentStart, &r.AppointmentEnd,
 			&r.DoctorID, &r.PatientID, &r.DoctorFirstName, &r.DoctorLastName,
 			&r.Specialty, &r.PatientFirstName, &r.PatientLastName, &r.Age,
-			&r.IsDoctorPatient, &r.Canceled, &r.CanceledBy,
+			&r.Canceled, &r.CanceledBy,
 			&r.CancellationReason, &r.CancellationTimestamp, &r.ReportExists)
 		if err != nil {
 			log.Printf("Error scanning reservation: %v", err)

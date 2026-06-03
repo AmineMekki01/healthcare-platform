@@ -5,7 +5,7 @@ import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { useTranslation } from 'react-i18next';
 
 import { useMyProfile } from '@/features/profile';
-import { useAuth } from '@/shared/auth';
+import { useAuth, type UserType } from '@/shared/auth';
 import { setAppLanguage } from '@/lib/i18n';
 
 type NavItem = {
@@ -117,13 +117,14 @@ export default function TabLayout() {
   const { width } = useWindowDimensions();
   const collapsed = width < 1024;
   const { t, i18n } = useTranslation();
-  const { user, logout } = useAuth();
+  const { user, logout, switchRole } = useAuth();
   const { profile } = useMyProfile();
   const pathname = normalizePath(usePathname());
   const router = useRouter();
 
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [langOpen, setLangOpen] = useState(false);
+  const [roleOpen, setRoleOpen] = useState(false);
 
   const LANG_OPTIONS = useMemo(
     () =>
@@ -146,8 +147,18 @@ export default function TabLayout() {
     return LANG_OPTIONS.find((o) => o.lng === (currentLang as any)) || LANG_OPTIONS[0];
   }, [LANG_OPTIONS, currentLang]);
 
-  const isDoctor = user?.userType === 'doctor';
-  const isReceptionist = user?.userType === 'receptionist';
+  const activeRole = (user?.activeRole || user?.userType || '') as UserType;
+  const isDoctor = activeRole === 'doctor';
+  const isReceptionist = activeRole === 'receptionist';
+
+  const roles = useMemo(() => (user?.roles || []) as UserType[], [user]);
+  const hasMultipleRoles = roles.length > 1;
+
+  const ROLE_META: Record<UserType, { label: string; icon: React.ComponentProps<typeof FontAwesome>['name']; color: string }> = {
+    doctor: { label: t('roles.doctor', { defaultValue: 'Doctor' }), icon: 'user-md', color: '#2563EB' },
+    patient: { label: t('roles.patient', { defaultValue: 'Patient' }), icon: 'heart', color: '#059669' },
+    receptionist: { label: t('roles.receptionist', { defaultValue: 'Receptionist' }), icon: 'briefcase', color: '#D97706' },
+  };
 
   const items = useMemo<NavItem[]>(() => {
     return [
@@ -258,6 +269,7 @@ export default function TabLayout() {
           paddingHorizontal: 10,
           boxShadow: '6px 0px 18px rgba(15, 23, 42, 0.04)',
           justifyContent: 'space-between',
+          zIndex: 50,
         }}
       >
         <View>
@@ -333,6 +345,84 @@ export default function TabLayout() {
               </View>
             ) : null}
           </Pressable>
+
+          {hasMultipleRoles ? (
+            <View style={{ paddingHorizontal: collapsed ? 8 : 12, marginBottom: 10 }}>
+              <Pressable
+                onPress={() => setRoleOpen((v) => !v)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingVertical: 10,
+                  paddingHorizontal: collapsed ? 10 : 12,
+                  borderRadius: 12,
+                  backgroundColor: `${ROLE_META[activeRole].color}08`,
+                  borderWidth: 1,
+                  borderColor: `${ROLE_META[activeRole].color}30`,
+                  opacity: pressed ? 0.8 : 1,
+                })}
+                accessibilityRole="button"
+                accessibilityLabel={t('roles.switchTitle', { defaultValue: 'Switch Role' })}
+              >
+                <FontAwesome name={ROLE_META[activeRole].icon} size={16} color={ROLE_META[activeRole].color} />
+                {!collapsed ? (
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: ROLE_META[activeRole].color }} numberOfLines={1}>
+                      {ROLE_META[activeRole].label}
+                    </Text>
+                    <Text style={{ marginTop: 1, fontSize: 11, fontWeight: '700', color: UI.muted }} numberOfLines={1}>
+                      {t('roles.activeRole', { defaultValue: 'Active role' })}
+                    </Text>
+                  </View>
+                ) : null}
+                {!collapsed ? (
+                  <FontAwesome name={roleOpen ? 'chevron-up' : 'chevron-down'} size={12} color={ROLE_META[activeRole].color} />
+                ) : null}
+              </Pressable>
+
+              {roleOpen ? (
+                <View
+                  style={{
+                    marginTop: 6,
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: UI.border,
+                    borderRadius: 12,
+                    padding: 6,
+                    boxShadow: '0px 4px 10px rgba(15, 23, 42, 0.08)',
+                  }}
+                >
+                  {roles
+                    .filter((r: UserType) => r !== activeRole)
+                    .map((role: UserType) => {
+                      const meta = ROLE_META[role];
+                      return (
+                        <Pressable
+                          key={role}
+                          onPress={async () => {
+                            await switchRole(role);
+                            setRoleOpen(false);
+                          }}
+                          style={({ hovered }) => ({
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 10,
+                            paddingVertical: 10,
+                            paddingHorizontal: 12,
+                            borderRadius: 10,
+                            backgroundColor: hovered ? UI.hoverBg : 'transparent',
+                          })}
+                        >
+                          <FontAwesome name={meta.icon} size={16} color={meta.color} />
+                          <Text style={{ fontWeight: '800', color: UI.text, fontSize: 13 }}>{meta.label}</Text>
+                        </Pressable>
+                      );
+                    })}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           <View style={{ paddingHorizontal: 4 }}>
             {visibleItems.map((it) => (

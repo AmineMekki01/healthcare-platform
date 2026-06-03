@@ -16,7 +16,7 @@ import {
   startOfWeekMorocco,
   toMoroccoWallClock,
 } from '@/shared/time/moroccoTime';
-import { appointmentsService, buildIcs, downloadOrShareIcs, getViewAsParam, useAppointmentsMode, type Reservation } from '@/features/appointments';
+import { appointmentsService, buildIcs, downloadOrShareIcs, type Reservation } from '@/features/appointments';
 import { receptionistService } from '@/features/receptionist/api/service';
 
 const CALENDAR_START_HOUR = 6;
@@ -208,8 +208,6 @@ export default function AppointmentsScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
-  const { activeMode, setActiveMode, canSwitch } = useAppointmentsMode(user);
-
   const isWeb = Platform.OS === 'web';
   const [calendarViewportWidth, setCalendarViewportWidth] = React.useState(0);
 
@@ -290,8 +288,7 @@ export default function AppointmentsScreen() {
   const load = React.useCallback(async () => {
     if (!userId || !userType) return;
 
-    const viewAs = getViewAsParam(userType, activeMode);
-    if (userType === 'receptionist' && viewAs === 'receptionist' && !assignedDoctorId) {
+    if (userType === 'receptionist' && !assignedDoctorId) {
       setError('');
       setReservations({ active: [], passed: [], canceled: [] });
       return;
@@ -300,14 +297,14 @@ export default function AppointmentsScreen() {
     setLoading(true);
     setError('');
     try {
-      const data = await appointmentsService.fetchReservations({ userId, userType, viewAs });
+      const data = await appointmentsService.fetchReservations({ userId, userType });
       setReservations(categorizeReservations(data));
     } catch (e: any) {
       setError(String(e?.message || t('chatbot.errorGeneric')));
     } finally {
       setLoading(false);
     }
-  }, [activeMode, assignedDoctorId, t, userId, userType]);
+  }, [assignedDoctorId, t, userId, userType]);
 
   React.useEffect(() => {
     load();
@@ -315,8 +312,7 @@ export default function AppointmentsScreen() {
 
   const isArabic = String(i18n.language || '').toLowerCase().startsWith('ar');
 
-  const isProviderMode =
-    (userType === 'doctor' && activeMode === 'doctor') || (userType === 'receptionist' && activeMode === 'receptionist');
+  const isProviderMode = userType === 'doctor' || userType === 'receptionist';
 
   const isCalendarEnabled = isProviderMode && isWeb;
 
@@ -363,9 +359,9 @@ export default function AppointmentsScreen() {
     return dedupeReservations(base);
   }, [current, dedupeReservations, filterText, isArabic, t]);
 
-  const isPatientView = userType === 'patient' || activeMode === 'patient';
-  const isDoctorView = userType === 'doctor' && activeMode === 'doctor';
-  const isReceptionistView = userType === 'receptionist' && activeMode === 'receptionist';
+  const isPatientView = userType === 'patient';
+  const isDoctorView = userType === 'doctor';
+  const isReceptionistView = userType === 'receptionist';
   const mustBeAssigned = isReceptionistView && !assignedDoctorId;
   const activeDoctorIdForCreate = isReceptionistView ? String(assignedDoctorId || '').trim() : isDoctorView ? String(userId || '').trim() : '';
   const canCreateFromCalendar = Boolean(activeDoctorIdForCreate);
@@ -819,7 +815,6 @@ export default function AppointmentsScreen() {
           patientId,
           title: String(createTitle || defaultCreateTitle).trim() || defaultCreateTitle,
           notes: String(createNotes || '').trim(),
-          isDoctorPatient: false,
         });
       }
 
@@ -962,14 +957,10 @@ export default function AppointmentsScreen() {
   }, [cancelReason, cancelTarget, load, t, userType]);
 
   const modeLabel = React.useMemo(() => {
-    if (userType === 'doctor') {
-      return activeMode === 'patient' ? t('appointments.modes.patient') : t('appointments.modes.doctor');
-    }
-    if (userType === 'receptionist') {
-      return activeMode === 'patient' ? t('appointments.modes.patient') : t('appointments.modes.receptionist');
-    }
+    if (userType === 'doctor') return t('appointments.modes.doctor');
+    if (userType === 'receptionist') return t('appointments.modes.receptionist');
     return t('appointments.modes.patient');
-  }, [activeMode, t, userType]);
+  }, [t, userType]);
 
   const canSubmitCreateAppointment = React.useMemo(() => {
     if (!canCreateFromCalendar) return false;
@@ -1004,33 +995,6 @@ export default function AppointmentsScreen() {
               <FontAwesome name="refresh" size={16} color="#1F2937" />
             </Pressable>
           </View>
-
-          {canSwitch ? (
-            <View className="mt-4 overflow-hidden rounded-3xl border border-hc-border bg-white p-2">
-              <View className="flex-row rounded-2xl bg-hc-surface p-1">
-                <Pressable
-                  className={activeMode === 'patient' ? 'flex-1 rounded-2xl bg-hc-primary px-4 py-3' : 'flex-1 rounded-2xl bg-transparent px-4 py-3'}
-                  onPress={() => setActiveMode('patient')}
-                >
-                  <Text className={activeMode === 'patient' ? 'text-center font-extrabold text-white' : 'text-center font-bold text-hc-muted'}>
-                    {t('appointments.modes.patient')}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  className={activeMode !== 'patient' ? 'flex-1 rounded-2xl bg-hc-primary px-4 py-3' : 'flex-1 rounded-2xl bg-transparent px-4 py-3'}
-                  onPress={() => {
-                    if (userType === 'doctor' || userType === 'receptionist') {
-                      setActiveMode(userType);
-                    }
-                  }}
-                >
-                  <Text className={activeMode !== 'patient' ? 'text-center font-extrabold text-white' : 'text-center font-bold text-hc-muted'}>
-                    {userType === 'doctor' ? t('appointments.modes.doctor') : t('appointments.modes.receptionist')}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
 
           {mustBeAssigned ? (
             <View className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">

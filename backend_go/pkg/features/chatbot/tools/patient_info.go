@@ -78,7 +78,7 @@ func (t *PatientInfoTool) executeInternal(ctx context.Context, patientID, doctor
 			FROM appointments a
 			WHERE a.patient_id = p.patient_id
 			  AND a.doctor_id = $2
-			  AND COALESCE(a.is_doctor_patient, false) = false
+			 
 		)
 	`
 

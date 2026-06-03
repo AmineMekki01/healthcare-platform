@@ -375,7 +375,6 @@ func (h *AppointmentHandler) UpdateAppointmentStatus(c *gin.Context) {
 func (h *AppointmentHandler) GetReservations(c *gin.Context) {
 	userID := c.DefaultQuery("userId", "")
 	userType := c.DefaultQuery("userType", "")
-	viewAs := c.DefaultQuery("viewAs", "")
 
 	if userID == "" {
 		log.Println("Bad Request: userId required")
@@ -388,7 +387,7 @@ func (h *AppointmentHandler) GetReservations(c *gin.Context) {
 		return
 	}
 
-	reservations, err := h.appointmentService.GetReservationsWithViewAs(userID, userType, "UTC", viewAs)
+	reservations, err := h.appointmentService.GetReservations(userID, userType, "UTC")
 	if err != nil {
 		log.Println("Error fetching reservations:", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

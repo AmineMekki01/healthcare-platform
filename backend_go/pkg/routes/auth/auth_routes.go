@@ -15,14 +15,8 @@ func SetupPublicAuthRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *confi
 	router.POST("/request-reset", authHandler.RequestReset)
 	router.POST("/reset-password", authHandler.UpdatePassword)
 
-	router.POST("/auth/register/doctor", authHandler.RegisterDoctor)
-	router.POST("/auth/login/doctor", authHandler.LoginDoctor)
-	router.POST("/auth/register/patient", authHandler.RegisterPatient)
-	router.POST("/auth/login/patient", authHandler.LoginPatient)
-
-	router.POST("/auth/register/receptionist", authHandler.RegisterReceptionist)
-	router.POST("/auth/login/receptionist", authHandler.LoginReceptionist)
-
+	router.POST("/auth/register", authHandler.RegisterAccount)
+	router.POST("/auth/login", authHandler.Login)
 	router.POST("/refresh-token", authHandler.RefreshToken)
 }
 
@@ -31,4 +25,5 @@ func SetupProtectedAuthRoutes(router *gin.RouterGroup, db *pgxpool.Pool, cfg *co
 
 	router.GET("/auth/me", authHandler.Me)
 	router.POST("/auth/logout", authHandler.Logout)
+	router.POST("/auth/switch-role", authHandler.SwitchRole)
 }

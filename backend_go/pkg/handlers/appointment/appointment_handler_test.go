@@ -205,7 +205,6 @@ func TestCreateReservation_Success(t *testing.T) {
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
 		Title:            "Test Appointment",
-		IsDoctorPatient:  false,
 	}
 
 	body, _ := json.Marshal(reservation)
@@ -310,9 +309,7 @@ func TestCancelAppointment_Success(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Cancel Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Cancel Test"}
 	testService.CreateReservation(reservation)
 
 	var appointmentID uuid.UUID
@@ -359,9 +356,7 @@ func TestGetAppointmentByID_Success(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Get By ID Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Get By ID Test"}
 	testService.CreateReservation(reservation)
 
 	var appointmentID uuid.UUID
@@ -457,9 +452,7 @@ func TestCreateReport_Success(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Report Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Report Test"}
 	testService.CreateReservation(reservation)
 
 	var appointmentID uuid.UUID
@@ -611,9 +604,7 @@ func TestCreateReservation_InvalidDates(t *testing.T) {
 				PatientID:        patientID,
 				AppointmentStart: tt.startTime,
 				AppointmentEnd:   tt.endTime,
-				Title:            "Test Appointment",
-				IsDoctorPatient:  false,
-			}
+				Title:            "Test Appointment"}
 
 			body, _ := json.Marshal(reservation)
 			req, _ := http.NewRequest("POST", "/reservations", bytes.NewBuffer(body))
@@ -660,9 +651,7 @@ func TestCreateReservation_InvalidUUIDs(t *testing.T) {
 				PatientID:        tt.patientID,
 				AppointmentStart: startTime,
 				AppointmentEnd:   startTime.Add(30 * time.Minute),
-				Title:            "Test",
-				IsDoctorPatient:  false,
-			}
+				Title:            "Test"}
 
 			body, _ := json.Marshal(reservation)
 			req, _ := http.NewRequest("POST", "/reservations", bytes.NewBuffer(body))

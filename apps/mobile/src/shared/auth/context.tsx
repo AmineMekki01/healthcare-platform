@@ -6,28 +6,55 @@ import { tokenStorage } from './tokenStorage';
 
 export type UserType = 'doctor' | 'patient' | 'receptionist';
 
+export type ProfileIdsByRole = {
+  doctorId?: string | null;
+  patientId?: string | null;
+  receptionistId?: string | null;
+};
+
 export type AuthUser = {
+  accountId: string;
   userId: string;
   userType: UserType;
+  roles: UserType[];
+  activeRole: UserType;
+  profileIdsByRole: ProfileIdsByRole;
   assignedDoctorId?: string | null;
+  email?: string | null;
+  firstName?: string | null;
+  firstNameAr?: string | null;
+  lastName?: string | null;
+  lastNameAr?: string | null;
+  phoneNumber?: string | null;
 };
 
 type AuthStatus = 'loading' | 'ready';
 
-type LoginResult = {
+export type LoginResult = {
   accessToken: string;
   refreshToken: string;
+  accountId: string;
   userId: string;
   userType: UserType;
+  roles: UserType[];
+  activeRole: UserType;
+  profileIdsByRole: ProfileIdsByRole;
   assignedDoctorId?: string | null;
+  email?: string;
+  firstName?: string | null;
+  firstNameAr?: string | null;
+  lastName?: string | null;
+  lastNameAr?: string | null;
+  phoneNumber?: string | null;
 };
 
 type AuthContextValue = {
   status: AuthStatus;
   user: AuthUser | null;
-  login: (params: { email: string; password: string; userType: UserType }) => Promise<void>;
+  login: (params: { email: string; password: string }) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
+  switchRole: (role: UserType) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -37,11 +64,20 @@ const mapUserType = (value: string): UserType => {
   return 'patient';
 };
 
-const loginEndpoint = (userType: UserType) => {
-  if (userType === 'doctor') return '/api/v1/auth/login/doctor';
-  if (userType === 'receptionist') return '/api/v1/auth/login/receptionist';
-  return '/api/v1/auth/login/patient';
-};
+function normalizeProfileIds(raw: any): ProfileIdsByRole {
+  return {
+    doctorId: raw?.doctorId ?? null,
+    patientId: raw?.patientId ?? null,
+    receptionistId: raw?.receptionistId ?? null,
+  };
+}
+
+function normalizeRoles(raw: any): UserType[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((r) => mapUserType(String(r)))
+    .filter((r, i, arr) => arr.indexOf(r) === i) as UserType[];
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
@@ -57,12 +93,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const applyLoginResult = useCallback((result: LoginResult) => {
+    if (!result.accessToken || !result.refreshToken || !result.accountId || !result.userId) {
+      throw new Error('Login failed');
+    }
+    tokenStorage.setAccessToken(result.accessToken);
+    tokenStorage.setRefreshToken(result.refreshToken);
+    setUser({
+      accountId: result.accountId,
+      userId: result.userId,
+      userType: result.activeRole,
+      roles: result.roles,
+      activeRole: result.activeRole,
+      profileIdsByRole: result.profileIdsByRole,
+      assignedDoctorId: result.assignedDoctorId ?? null,
+      email: result.email ?? null,
+      firstName: result.firstName ?? null,
+      firstNameAr: result.firstNameAr ?? null,
+      lastName: result.lastName ?? null,
+      lastNameAr: result.lastNameAr ?? null,
+      phoneNumber: result.phoneNumber ?? null,
+    });
+  }, []);
+
   const refreshMe = useCallback(async () => {
     const me = await apiFetchAuth('/api/v1/auth/me');
+    const roles = normalizeRoles(me?.roles);
+    const activeRole = mapUserType(String(me?.activeRole ?? me?.userType ?? 'patient'));
     const nextUser: AuthUser = {
+      accountId: String(me?.accountId ?? ''),
       userId: String(me?.userId ?? ''),
-      userType: mapUserType(String(me?.userType ?? 'patient')),
+      userType: activeRole,
+      roles: roles.length ? roles : [activeRole],
+      activeRole,
+      profileIdsByRole: normalizeProfileIds(me?.profileIdsByRole),
       assignedDoctorId: me?.assignedDoctorId ?? null,
+      email: me?.email ?? null,
+      firstName: me?.firstName ?? null,
+      firstNameAr: me?.firstNameAr ?? null,
+      lastName: me?.lastName ?? null,
+      lastNameAr: me?.lastNameAr ?? null,
+      phoneNumber: me?.phoneNumber ?? null,
     };
     if (!nextUser.userId) {
       throw new Error('Invalid session');
@@ -104,37 +175,65 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshMe]);
 
-  const login = useCallback(async (params: { email: string; password: string; userType: UserType }) => {
-    const data = (await apiFetch(loginEndpoint(params.userType), {
+  const login = useCallback(async (params: { email: string; password: string }) => {
+    const data = (await apiFetch('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email: params.email, password: params.password }),
     })) as any;
 
-    const userId =
-      params.userType === 'receptionist'
-        ? String(data?.userId ?? data?.receptionist?.receptionistId ?? '')
-        : String(data?.userId ?? '');
-
-    const assignedDoctorId =
-      params.userType === 'receptionist' ? (data?.receptionist?.assignedDoctorId ?? null) : (data?.assignedDoctorId ?? null);
+    const activeRole = mapUserType(String(data?.activeRole ?? data?.userType ?? 'patient'));
+    const roles = normalizeRoles(data?.roles);
 
     const result: LoginResult = {
       accessToken: String(data?.accessToken ?? ''),
       refreshToken: String(data?.refreshToken ?? ''),
-      userId,
-      userType: params.userType,
-      assignedDoctorId,
+      accountId: String(data?.accountId ?? ''),
+      userId: String(data?.userId ?? ''),
+      userType: activeRole,
+      roles: roles.length ? roles : [activeRole],
+      activeRole,
+      profileIdsByRole: normalizeProfileIds(data?.profileIdsByRole),
+      assignedDoctorId: data?.assignedDoctorId ?? null,
+      email: data?.email ?? null,
+      firstName: data?.firstName ?? null,
+      firstNameAr: data?.firstNameAr ?? null,
+      lastName: data?.lastName ?? null,
+      lastNameAr: data?.lastNameAr ?? null,
+      phoneNumber: data?.phoneNumber ?? null,
     };
 
-    if (!result.accessToken || !result.refreshToken || !result.userId) {
-      throw new Error('Login failed');
-    }
+    applyLoginResult(result);
+  }, [applyLoginResult]);
 
-    await tokenStorage.setAccessToken(result.accessToken);
-    await tokenStorage.setRefreshToken(result.refreshToken);
+  const switchRole = useCallback(async (role: UserType) => {
+    const data = (await apiFetchAuth('/api/v1/auth/switch-role', {
+      method: 'POST',
+      body: JSON.stringify({ role }),
+    })) as any;
 
-    setUser({ userId: result.userId, userType: result.userType, assignedDoctorId: result.assignedDoctorId });
-  }, []);
+    const activeRole = mapUserType(String(data?.activeRole ?? role));
+    const roles = normalizeRoles(data?.roles);
+
+    const result: LoginResult = {
+      accessToken: String(data?.accessToken ?? ''),
+      refreshToken: String(data?.refreshToken ?? ''),
+      accountId: String(data?.accountId ?? ''),
+      userId: String(data?.userId ?? ''),
+      userType: activeRole,
+      roles: roles.length ? roles : [activeRole],
+      activeRole,
+      profileIdsByRole: normalizeProfileIds(data?.profileIdsByRole),
+      assignedDoctorId: data?.assignedDoctorId ?? null,
+      email: data?.email ?? null,
+      firstName: data?.firstName ?? null,
+      firstNameAr: data?.firstNameAr ?? null,
+      lastName: data?.lastName ?? null,
+      lastNameAr: data?.lastNameAr ?? null,
+      phoneNumber: data?.phoneNumber ?? null,
+    };
+
+    applyLoginResult(result);
+  }, [applyLoginResult]);
 
   const logout = useCallback(async () => {
     const refreshToken = await tokenStorage.getRefreshToken();
@@ -145,6 +244,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: refreshToken ? { 'X-Refresh-Token': refreshToken } : undefined,
       });
     } catch {
+      // ignore
     } finally {
       await tokenStorage.clear();
       setUser(null);
@@ -158,8 +258,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       refreshMe,
+      switchRole,
     };
-  }, [status, user, login, logout, refreshMe]);
+  }, [status, user, login, logout, refreshMe, switchRole]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

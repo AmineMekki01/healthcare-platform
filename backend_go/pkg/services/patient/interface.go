@@ -13,7 +13,6 @@ type Service interface {
 	EmailExists(email string) (bool, error)
 	UsernameExists(username string) (bool, error)
 	RegisterPatient(patient models.Patient) error
-	LoginPatient(email, password string) (*models.Patient, string, string, error)
 	GetPatientProfile(patientID string) (*models.Patient, error)
 	UpdatePatientProfile(patientID string, updateData map[string]interface{}) (string, error)
 	SearchPatients(name, location string, limit, offset int) ([]models.Patient, error)

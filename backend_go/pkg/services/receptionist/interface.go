@@ -9,7 +9,6 @@ import (
 // Service defines the interface for receptionist operations.
 type Service interface {
 	RegisterReceptionist(req models.ReceptionistRegisterRequest) (*models.Receptionist, error)
-	LoginReceptionist(email, password string) (*models.Receptionist, string, string, error)
 	GetReceptionistProfile(receptionistID string) (*models.Receptionist, error)
 	GetReceptionistAssignmentStatus(receptionistID string) (*models.ReceptionistAssignmentStatus, error)
 	ListReceptionistExperiences(receptionistID string) ([]models.ReceptionistExperience, error)

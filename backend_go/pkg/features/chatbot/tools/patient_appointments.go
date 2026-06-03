@@ -84,7 +84,7 @@ func (t *PatientAppointmentsTool) executeInternal(ctx context.Context, patientID
 		LEFT JOIN medical_reports mr ON a.appointment_id = mr.appointment_id
 		WHERE a.patient_id = $1
 		  AND a.doctor_id = $2
-		  AND COALESCE(a.is_doctor_patient, false) = false
+		 
 		ORDER BY a.appointment_start DESC
 		LIMIT $3
 	`

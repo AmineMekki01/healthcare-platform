@@ -22,6 +22,8 @@ type ReceptionistExperience struct {
 type Receptionist struct {
 	ReceptionistID    uuid.UUID                `json:"receptionistId"`
 	Username          string                   `json:"username"`
+	AccountID         uuid.UUID                `json:"accountId"`
+	CIN               string                   `json:"cin"`
 	FirstName         string                   `json:"firstName"`
 	FirstNameAr       string                   `json:"firstNameAr"`
 	LastName          string                   `json:"lastName"`
@@ -70,6 +72,7 @@ type ReceptionistExperienceCreateRequest struct {
 
 type ReceptionistRegisterRequest struct {
 	ReceptionistID    string                                `json:"receptionistId"`
+	CIN               string                                `json:"cin"`
 	Username          string                                `json:"username" binding:"required"`
 	FirstName         string                                `json:"firstName" binding:"required"`
 	FirstNameAr       string                                `json:"firstNameAr"`

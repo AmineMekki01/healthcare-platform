@@ -24,14 +24,12 @@ export const appointmentsService = {
   async fetchReservations(params: {
     userId: string;
     userType: UserType;
-    viewAs?: 'patient' | 'doctor' | 'receptionist';
     timezone?: string;
   }): Promise<Reservation[]> {
     const data = (await apiFetchAuth(
       `/api/v1/reservations${qs({
         userId: params.userId,
         userType: params.userType,
-        viewAs: params.viewAs,
       })}`
     )) as any;
     return (Array.isArray(data) ? data : []) as Reservation[];
@@ -115,7 +113,6 @@ export const appointmentsService = {
         patientId: input.patientId,
         title: input.title ?? i18n.t('appointments.defaults.consultationTitle', { defaultValue: 'Consultation' }),
         notes: input.notes ?? '',
-        isDoctorPatient: Boolean(input.isDoctorPatient),
       }),
     });
   },

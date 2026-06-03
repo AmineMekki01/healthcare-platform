@@ -75,7 +75,7 @@ func (t *PatientMedicationsTool) executeInternal(ctx context.Context, patientID,
 			FROM appointments a
 			WHERE a.patient_id = m.patient_id
 			  AND a.doctor_id = $2
-			  AND COALESCE(a.is_doctor_patient, false) = false
+			 
 		)
 		ORDER BY created_at DESC
 	`

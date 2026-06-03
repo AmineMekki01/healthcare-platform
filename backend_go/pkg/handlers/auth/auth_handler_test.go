@@ -348,7 +348,7 @@ func TestLoginDoctor_InvalidJSON(t *testing.T) {
 	var mockPool *pgxpool.Pool
 
 	handler := NewAuthHandler(mockPool, cfg)
-	router.POST("/login", handler.LoginDoctor)
+	router.POST("/login", handler.Login)
 
 	req, _ := http.NewRequest("POST", "/login", bytes.NewBuffer([]byte("invalid json")))
 	req.Header.Set("Content-Type", "application/json")
@@ -366,7 +366,7 @@ func TestLoginDoctor_MissingCredentials(t *testing.T) {
 	var mockPool *pgxpool.Pool
 
 	handler := NewAuthHandler(mockPool, cfg)
-	router.POST("/login", handler.LoginDoctor)
+	router.POST("/login", handler.Login)
 
 	testCases := []struct {
 		name  string
@@ -404,7 +404,7 @@ func TestLoginPatient_InvalidJSON(t *testing.T) {
 	var mockPool *pgxpool.Pool
 
 	handler := NewAuthHandler(mockPool, cfg)
-	router.POST("/login", handler.LoginPatient)
+	router.POST("/login", handler.Login)
 
 	req, _ := http.NewRequest("POST", "/login", bytes.NewBuffer([]byte("{invalid}")))
 	req.Header.Set("Content-Type", "application/json")
@@ -421,7 +421,7 @@ func TestLoginPatient_MissingCredentials(t *testing.T) {
 	var mockPool *pgxpool.Pool
 
 	handler := NewAuthHandler(mockPool, cfg)
-	router.POST("/login", handler.LoginPatient)
+	router.POST("/login", handler.Login)
 
 	requestBody := map[string]string{
 		"email":    "",
@@ -445,7 +445,7 @@ func TestLoginDoctor_SQLInjectionAttempt(t *testing.T) {
 	var mockPool *pgxpool.Pool
 
 	handler := NewAuthHandler(mockPool, cfg)
-	router.POST("/login", handler.LoginDoctor)
+	router.POST("/login", handler.Login)
 
 	testCases := []struct {
 		name     string
@@ -496,7 +496,7 @@ func TestLoginDoctor_XSSAttempt(t *testing.T) {
 	var mockPool *pgxpool.Pool
 
 	handler := NewAuthHandler(mockPool, cfg)
-	router.POST("/login", handler.LoginDoctor)
+	router.POST("/login", handler.Login)
 
 	testCases := []struct {
 		name     string

@@ -12,6 +12,7 @@ import (
 	"net/smtp"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -57,6 +58,19 @@ func GenerateSecureToken() string {
 	}
 	encodedToken := base64.URLEncoding.EncodeToString(token)
 	return encodedToken
+}
+
+var moroccanCINPattern = regexp.MustCompile(`^[A-Z0-9]{6,20}$`)
+
+func ValidateCIN(cin string) (string, error) {
+	normalized := strings.ToUpper(strings.TrimSpace(cin))
+	if normalized == "" {
+		return "", fmt.Errorf("cin is required")
+	}
+	if !moroccanCINPattern.MatchString(normalized) {
+		return "", fmt.Errorf("cin format is invalid")
+	}
+	return normalized, nil
 }
 
 func GenerateVerificationLink(email string, c *gin.Context, pool *pgxpool.Pool) string {
@@ -110,14 +124,14 @@ func SaveVerificationToken(email, token string, pool *pgxpool.Pool) error {
 	return nil
 }
 
-func IsUserAccountVerified(email string, table_name string, pool *pgxpool.Pool) (bool, error) {
+func IsUserAccountVerified(email string, pool *pgxpool.Pool) (bool, error) {
 	if pool == nil {
 		log.Println("IsUserAccountVerified called with nil pool")
 		return false, fmt.Errorf("database not configured")
 	}
 
 	var isVerified bool
-	err := pool.QueryRow(context.Background(), fmt.Sprintf("SELECT is_verified FROM %s WHERE email = $1", table_name), email).Scan(&isVerified)
+	err := pool.QueryRow(context.Background(), "SELECT email_verified FROM accounts WHERE email = $1", email).Scan(&isVerified)
 	if err != nil {
 		log.Println("Error checking account verification status: ", err)
 		return false, fmt.Errorf("failed to check account verification status: %v", err)

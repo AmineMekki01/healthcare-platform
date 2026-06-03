@@ -98,7 +98,7 @@ func TestActivateAccountHandler_Integration_Success(t *testing.T) {
 	assert.Equal(t, "Account activated successfully", response["message"])
 
 	var isVerified bool
-	err = testDB.Pool.QueryRow(ctx, "SELECT is_verified FROM doctor_info WHERE email = $1", email).Scan(&isVerified)
+	err = testDB.Pool.QueryRow(ctx, "SELECT email_verified FROM accounts WHERE email = $1", email).Scan(&isVerified)
 	require.NoError(t, err)
 	assert.True(t, isVerified)
 }
@@ -212,7 +212,7 @@ func TestUpdatePasswordHandler_Integration_Success(t *testing.T) {
 
 	var updatedHashedPassword string
 	err = testDB.Pool.QueryRow(ctx,
-		"SELECT hashed_password FROM doctor_info WHERE email = $1", email).Scan(&updatedHashedPassword)
+		"SELECT hashed_password FROM accounts WHERE email = $1", email).Scan(&updatedHashedPassword)
 	require.NoError(t, err)
 
 	err = bcrypt.CompareHashAndPassword([]byte(updatedHashedPassword), []byte("newPassword456"))
@@ -286,10 +286,10 @@ func TestLoginDoctorHandler_Integration_Success(t *testing.T) {
 		"password": password,
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginDoctor(c)
+	handler.Login(c)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
@@ -322,10 +322,10 @@ func TestLoginDoctorHandler_Integration_WrongPassword(t *testing.T) {
 		"password": "wrongPassword123",
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginDoctor(c)
+	handler.Login(c)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 
@@ -354,17 +354,17 @@ func TestLoginDoctorHandler_Integration_UnverifiedAccount(t *testing.T) {
 		"password": password,
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginDoctor(c)
+	handler.Login(c)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 
 	var response map[string]interface{}
 	err = json.Unmarshal(w.Body.Bytes(), &response)
 	require.NoError(t, err)
-	assert.Contains(t, fmt.Sprint(response["error"]), "not verified")
+	assert.Contains(t, fmt.Sprint(response["error"]), "Invalid credentials")
 }
 
 func TestLoginPatientHandler_Integration_Success(t *testing.T) {
@@ -386,10 +386,10 @@ func TestLoginPatientHandler_Integration_Success(t *testing.T) {
 		"password": password,
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/patient", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginPatient(c)
+	handler.Login(c)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
@@ -416,10 +416,10 @@ func TestLoginPatientHandler_Integration_NonExistentUser(t *testing.T) {
 		"password": "somePassword123",
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/patient", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginPatient(c)
+	handler.Login(c)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 
@@ -451,10 +451,10 @@ func TestRefreshTokenHandler_Integration_ValidToken(t *testing.T) {
 
 	loginBody := map[string]string{"email": email, "password": password}
 	jsonBody, _ := json.Marshal(loginBody)
-	loginC.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	loginC.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	loginC.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginDoctor(loginC)
+	handler.Login(loginC)
 	require.Equal(t, http.StatusOK, loginW.Code)
 
 	var loginResponse map[string]interface{}
@@ -548,10 +548,10 @@ func TestFullAuthenticationFlow_Integration(t *testing.T) {
 
 	loginBody := map[string]string{"email": email, "password": password}
 	jsonBody, _ := json.Marshal(loginBody)
-	loginC.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	loginC.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	loginC.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginDoctor(loginC)
+	handler.Login(loginC)
 	assert.Equal(t, http.StatusOK, loginW.Code)
 
 	var loginResponse map[string]interface{}
@@ -603,9 +603,9 @@ func TestRefreshToken_Integration_ConcurrentRequests(t *testing.T) {
 	loginC, _ := gin.CreateTestContext(loginW)
 	loginBody := map[string]string{"email": email, "password": password}
 	jsonBody, _ := json.Marshal(loginBody)
-	loginC.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	loginC.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	loginC.Request.Header.Set("Content-Type", "application/json")
-	handler.LoginDoctor(loginC)
+	handler.Login(loginC)
 	require.Equal(t, http.StatusOK, loginW.Code)
 
 	var loginResponse map[string]interface{}
@@ -842,10 +842,10 @@ func TestLoginDoctor_Integration_CaseInsensitiveEmail(t *testing.T) {
 				"password": password,
 			}
 			jsonBody, _ := json.Marshal(requestBody)
-			c.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+			c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 			c.Request.Header.Set("Content-Type", "application/json")
 
-			handler.LoginDoctor(c)
+			handler.Login(c)
 
 			if w.Code == http.StatusOK {
 				var response map[string]interface{}
@@ -880,10 +880,10 @@ func TestLoginPatient_Integration_MultipleFailedAttempts(t *testing.T) {
 			"password": "wrongPassword" + fmt.Sprint(i),
 		}
 		jsonBody, _ := json.Marshal(requestBody)
-		c.Request = httptest.NewRequest("POST", "/auth/login/patient", bytes.NewBuffer(jsonBody))
+		c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 		c.Request.Header.Set("Content-Type", "application/json")
 
-		handler.LoginPatient(c)
+		handler.Login(c)
 
 		assert.Equal(t, http.StatusUnauthorized, w.Code, "Failed attempt %d should return 401", i+1)
 	}
@@ -896,10 +896,10 @@ func TestLoginPatient_Integration_MultipleFailedAttempts(t *testing.T) {
 		"password": password,
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/patient", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginPatient(c)
+	handler.Login(c)
 
 	if w.Code == http.StatusOK {
 		t.Log("Ô£à No account lockout - correct password still works")
@@ -932,6 +932,7 @@ func TestRegisterDoctor_Integration_MissingRequiredFields(t *testing.T) {
 
 	testCases := []struct {
 		name          string
+		cin           string
 		email         string
 		password      string
 		firstName     string
@@ -939,44 +940,58 @@ func TestRegisterDoctor_Integration_MissingRequiredFields(t *testing.T) {
 		expectedError string
 	}{
 		{
+			name:          "Missing CIN",
+			cin:           "",
+			email:         "doctor@test.com",
+			password:      "Password123!",
+			firstName:     "John",
+			lastName:      "Doe",
+			expectedError: "cin is required",
+		},
+		{
 			name:          "Missing email",
+			cin:           "AB123456",
 			email:         "",
 			password:      "Password123!",
 			firstName:     "John",
 			lastName:      "Doe",
-			expectedError: "Username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
+			expectedError: "CIN, username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
 		},
 		{
 			name:          "Missing password",
+			cin:           "AB123456",
 			email:         "doctor@test.com",
 			password:      "",
 			firstName:     "John",
 			lastName:      "Doe",
-			expectedError: "Username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
+			expectedError: "CIN, username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
 		},
 		{
 			name:          "Missing firstName",
+			cin:           "AB123456",
 			email:         "doctor@test.com",
 			password:      "Password123!",
 			firstName:     "",
 			lastName:      "Doe",
-			expectedError: "Username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
+			expectedError: "CIN, username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
 		},
 		{
 			name:          "Missing lastName",
+			cin:           "AB123456",
 			email:         "doctor@test.com",
 			password:      "Password123!",
 			firstName:     "John",
 			lastName:      "",
-			expectedError: "Username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
+			expectedError: "CIN, username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
 		},
 		{
 			name:          "All fields empty",
+			cin:           "",
 			email:         "",
 			password:      "",
 			firstName:     "",
 			lastName:      "",
-			expectedError: "Username, email, password, first name, last name, specialtyCode, experience, and clinic phone number are required",
+			expectedError: "cin is required",
 		},
 	}
 
@@ -985,6 +1000,7 @@ func TestRegisterDoctor_Integration_MissingRequiredFields(t *testing.T) {
 			body := &bytes.Buffer{}
 			writer := multipart.NewWriter(body)
 
+			writer.WriteField("CIN", tc.cin)
 			writer.WriteField("Email", tc.email)
 			writer.WriteField("Password", tc.password)
 			writer.WriteField("FirstName", tc.firstName)
@@ -1044,6 +1060,7 @@ func TestRegisterDoctor_Integration_DuplicateEmail(t *testing.T) {
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
+	writer.WriteField("CIN", "AB654321")
 	writer.WriteField("Email", existingEmail)
 	writer.WriteField("Password", "NewPassword123!")
 	writer.WriteField("FirstName", "New")
@@ -1150,6 +1167,7 @@ func TestRegisterPatient_Integration_MissingFile(t *testing.T) {
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
+	writer.WriteField("CIN", "AB987654")
 	writer.WriteField("Email", "nofile@test.com")
 	writer.WriteField("Password", "Password123!")
 	writer.WriteField("FirstName", "No")
@@ -1437,13 +1455,13 @@ func TestLoginReceptionist_Integration_InvalidJSON(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 
 	body := bytes.NewBufferString("{invalid}")
-	c.Request = httptest.NewRequest("POST", "/auth/login/receptionist", body)
+	c.Request = httptest.NewRequest("POST", "/auth/login", body)
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginReceptionist(c)
+	handler.Login(c)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "Invalid request data")
+	assert.Contains(t, w.Body.String(), "Invalid JSON format")
 
 	t.Log("Ô£à Invalid JSON rejected for receptionist login")
 }
@@ -1485,10 +1503,10 @@ func TestLoginReceptionist_Integration_MissingCredentials(t *testing.T) {
 				"password": tc.password,
 			}
 			jsonBody, _ := json.Marshal(requestBody)
-			c.Request = httptest.NewRequest("POST", "/auth/login/receptionist", bytes.NewBuffer(jsonBody))
+			c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 			c.Request.Header.Set("Content-Type", "application/json")
 
-			handler.LoginReceptionist(c)
+			handler.Login(c)
 
 			assert.Contains(t, []int{http.StatusBadRequest, http.StatusUnauthorized}, w.Code)
 		})
@@ -1510,10 +1528,10 @@ func TestLoginReceptionist_Integration_NonExistentUser(t *testing.T) {
 		"password": "somePassword123",
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/receptionist", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginReceptionist(c)
+	handler.Login(c)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 
@@ -1535,9 +1553,9 @@ func TestRefreshToken_Integration_MultipleSequentialRefreshes(t *testing.T) {
 	loginC, _ := gin.CreateTestContext(loginW)
 	loginBody := map[string]string{"email": email, "password": password}
 	jsonBody, _ := json.Marshal(loginBody)
-	loginC.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	loginC.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	loginC.Request.Header.Set("Content-Type", "application/json")
-	handler.LoginDoctor(loginC)
+	handler.Login(loginC)
 	require.Equal(t, http.StatusOK, loginW.Code)
 
 	var loginResponse map[string]interface{}
@@ -1620,11 +1638,11 @@ func TestLogin_Integration_SQLInjectionAttempts(t *testing.T) {
 				"password": tc.password,
 			}
 			jsonBody, _ := json.Marshal(requestBody)
-			c.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+			c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 			c.Request.Header.Set("Content-Type", "application/json")
 
 			assert.NotPanics(t, func() {
-				handler.LoginDoctor(c)
+				handler.Login(c)
 			}, "Should handle SQL injection attempt without crashing")
 
 			assert.NotEqual(t, http.StatusOK, w.Code, "SQL injection should not succeed")
@@ -1683,10 +1701,10 @@ func TestLogin_Integration_EmptyDatabase(t *testing.T) {
 		"password": "password123",
 	}
 	jsonBody, _ := json.Marshal(requestBody)
-	c.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	handler.LoginDoctor(c)
+	handler.Login(c)
 
 	assert.Contains(t, []int{http.StatusUnauthorized, http.StatusInternalServerError}, w.Code)
 	assert.NotEqual(t, http.StatusOK, w.Code, "Login should not succeed with empty database")
@@ -1748,9 +1766,9 @@ func TestRefreshToken_Integration_WithoutBearerPrefix(t *testing.T) {
 	loginC, _ := gin.CreateTestContext(loginW)
 	loginBody := map[string]string{"email": email, "password": password}
 	jsonBody, _ := json.Marshal(loginBody)
-	loginC.Request = httptest.NewRequest("POST", "/auth/login/doctor", bytes.NewBuffer(jsonBody))
+	loginC.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 	loginC.Request.Header.Set("Content-Type", "application/json")
-	handler.LoginDoctor(loginC)
+	handler.Login(loginC)
 	require.Equal(t, http.StatusOK, loginW.Code)
 
 	var loginResponse map[string]interface{}
@@ -2263,10 +2281,10 @@ func TestLoginReceptionist_Integration_PasswordVariations(t *testing.T) {
 				"password": tc.password,
 			}
 			jsonBody, _ := json.Marshal(requestBody)
-			c.Request = httptest.NewRequest("POST", "/auth/login/receptionist", bytes.NewBuffer(jsonBody))
+			c.Request = httptest.NewRequest("POST", "/auth/login", bytes.NewBuffer(jsonBody))
 			c.Request.Header.Set("Content-Type", "application/json")
 
-			handler.LoginReceptionist(c)
+			handler.Login(c)
 
 			assert.Contains(t, []int{http.StatusUnauthorized, http.StatusBadRequest}, w.Code)
 		})

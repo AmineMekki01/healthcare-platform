@@ -12,7 +12,6 @@ type Service interface {
 	EmailExists(email string) (bool, error)
 	UsernameExists(username string) (bool, error)
 	RegisterDoctor(doctor models.Doctor) (*models.Doctor, error)
-	LoginDoctor(email, password string) (*models.Doctor, string, string, error)
 	GetDoctorByID(doctorID string) (*models.Doctor, error)
 	SearchDoctors(query, specialty, location string, userLatitude, userLongitude float64) ([]models.Doctor, error)
 	SearchDoctorsWithSort(query, specialty, location string, userLatitude, userLongitude float64, sortBy string) ([]models.Doctor, error)

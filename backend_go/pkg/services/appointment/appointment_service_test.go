@@ -109,9 +109,7 @@ func TestCreateReservation_Success(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Checkup",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Checkup"}
 
 	err = testService.CreateReservation(reservation)
 	require.NoError(t, err)
@@ -147,9 +145,7 @@ func TestGetAppointmentByID_Success(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Get By ID Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Get By ID Test"}
 	err = testService.CreateReservation(reservation)
 	require.NoError(t, err)
 
@@ -187,9 +183,7 @@ func TestCancelAppointment_Success(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "To Cancel",
-		IsDoctorPatient:  false,
-	}
+		Title:            "To Cancel"}
 	err = testService.CreateReservation(reservation)
 	require.NoError(t, err)
 
@@ -229,9 +223,7 @@ func TestGetReservations_PatientView(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Patient View Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Patient View Test"}
 	testService.CreateReservation(reservation)
 
 	reservations, err := testService.GetReservations(patientID, "patient", "UTC")
@@ -260,9 +252,7 @@ func TestGetReservations_DoctorView(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(45 * time.Minute),
-		Title:            "Doctor View Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Doctor View Test"}
 	testService.CreateReservation(reservation)
 
 	reservations, err := testService.GetReservations(doctorID, "doctor", "UTC")
@@ -350,9 +340,7 @@ func TestGetReservations_ReceptionistView(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Reception View",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Reception View"}
 	testService.CreateReservation(reservation)
 
 	startTime2 := time.Now().Add(48 * time.Hour)
@@ -361,18 +349,16 @@ func TestGetReservations_ReceptionistView(t *testing.T) {
 		PatientID:        receptionistID,
 		AppointmentStart: startTime2,
 		AppointmentEnd:   startTime2.Add(30 * time.Minute),
-		Title:            "Receptionist Personal",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Receptionist Personal"}
 	testService.CreateReservation(reservation2)
 
-	reservationsAsReceptionist, err := testService.GetReservationsWithViewAs(receptionistID, "receptionist", "UTC", "receptionist")
+	reservationsAsReceptionist, err := testService.GetReservations(receptionistID, "receptionist", "UTC")
 
 	assert.NoError(t, err)
 	assert.NotNil(t, reservationsAsReceptionist)
 	assert.GreaterOrEqual(t, len(reservationsAsReceptionist), 1)
 
-	reservationsAsPatient, err := testService.GetReservationsWithViewAs(receptionistID, "receptionist", "UTC", "patient")
+	reservationsAsPatient, err := testService.GetReservations(receptionistID, "receptionist", "UTC")
 
 	assert.NoError(t, err)
 	assert.NotNil(t, reservationsAsPatient)
@@ -398,9 +384,7 @@ func TestGetReservations_WithDateFilter(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: tomorrow,
 		AppointmentEnd:   tomorrow.Add(30 * time.Minute),
-		Title:            "Filtered",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Filtered"}
 	testService.CreateReservation(reservation)
 
 	reservations, err := testService.GetReservations(patientID, "patient", "America/New_York")
@@ -428,9 +412,7 @@ func TestGetReservations_DifferentTimezones(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "TZ Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "TZ Test"}
 	testService.CreateReservation(reservation)
 
 	reservationsUTC, _ := testService.GetReservations(patientID, "patient", "UTC")
@@ -459,12 +441,10 @@ func TestGetReservations_BothRoles(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Both Roles",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Both Roles"}
 	testService.CreateReservation(reservation)
 
-	doctorReservations, err1 := testService.GetReservationsWithViewAs(doctorID, "doctor", "UTC", "doctor")
+	doctorReservations, err1 := testService.GetReservations(doctorID, "doctor", "UTC")
 	patientReservations, err2 := testService.GetReservations(patientID, "patient", "UTC")
 
 	assert.NoError(t, err1)
@@ -530,9 +510,7 @@ func TestGetReservations_DoctorAsDoctor_IncludesReceptionistAndDoctorPatients(t 
 		PatientID:        receptionistID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Receptionist Patient Appointment",
-		IsDoctorPatient:  false,
-	})
+		Title:            "Receptionist Patient Appointment"})
 	require.NoError(t, err)
 
 	err = testService.CreateReservation(models.Reservation{
@@ -540,12 +518,10 @@ func TestGetReservations_DoctorAsDoctor_IncludesReceptionistAndDoctorPatients(t 
 		PatientID:        doctorPatientID,
 		AppointmentStart: startTime.Add(1 * time.Hour),
 		AppointmentEnd:   startTime.Add(1*time.Hour + 30*time.Minute),
-		Title:            "Doctor Patient Appointment",
-		IsDoctorPatient:  true,
-	})
+		Title:            "Doctor Patient Appointment"})
 	require.NoError(t, err)
 
-	reservations, err := testService.GetReservationsWithViewAs(providerDoctorID, "doctor", "UTC", "doctor")
+	reservations, err := testService.GetReservations(providerDoctorID, "doctor", "UTC")
 	require.NoError(t, err)
 	require.NotEmpty(t, reservations)
 
@@ -582,15 +558,13 @@ func TestGetReservations_DoctorAsPatientTrue(t *testing.T) {
 		PatientID:        doctor2ID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Doctor as Patient",
-		IsDoctorPatient:  true,
-	}
+		Title:            "Doctor as Patient"}
 	testService.CreateReservation(reservation)
 
-	reservations, err := testService.GetReservationsWithViewAs(doctor2ID, "doctor", "UTC", "patient")
+	reservations, err := testService.GetReservations(doctor2ID, "doctor", "UTC")
 
 	require.NoError(t, err)
-	assert.NotNil(t, reservations)
+	assert.Empty(t, reservations)
 }
 
 func TestGetReservationsCount_Patient(t *testing.T) {
@@ -612,9 +586,7 @@ func TestGetReservationsCount_Patient(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Count Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Count Test"}
 	testService.CreateReservation(reservation)
 
 	count, err := testService.GetReservationsCount(patientID, "patient", "upcoming")
@@ -689,9 +661,7 @@ func TestGetReservationsCount_AllStatuses(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "All Status",
-		IsDoctorPatient:  false,
-	}
+		Title:            "All Status"}
 	testService.CreateReservation(reservation)
 
 	allCount, err := testService.GetReservationsCount(patientID, "patient", "all")
@@ -720,9 +690,7 @@ func TestGetReservations_PastAppointment(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: pastTime,
 		AppointmentEnd:   pastTime.Add(30 * time.Minute),
-		Title:            "Past Appointment",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Past Appointment"}
 	testService.CreateReservation(reservation)
 
 	reservations, err := testService.GetReservations(patientID, "patient", "UTC")
@@ -766,9 +734,7 @@ func TestCreateReport_WithMedications(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Med Report Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Med Report Test"}
 	testService.CreateReservation(reservation)
 
 	var appointmentID uuid.UUID
@@ -832,9 +798,7 @@ func TestCreateReport_InvalidMedication(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Invalid Med Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Invalid Med Test"}
 	testService.CreateReservation(reservation)
 
 	var appointmentID uuid.UUID
@@ -888,9 +852,7 @@ func TestCreateReport_EmptyMedications(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Empty Med Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Empty Med Test"}
 	testService.CreateReservation(reservation)
 
 	var appointmentID uuid.UUID
@@ -937,9 +899,7 @@ func TestGetReservationsCount_PastAppointments(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: pastTime,
 		AppointmentEnd:   pastTime.Add(30 * time.Minute),
-		Title:            "Past Appointment",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Past Appointment"}
 	testService.CreateReservation(reservation)
 
 	count, err := testService.GetReservationsCount(doctorID, "doctor", "past")
@@ -968,9 +928,7 @@ func TestGetReservationsCount_DoctorAsPatient(t *testing.T) {
 		PatientID:        doctor2ID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Doctor as Patient Count",
-		IsDoctorPatient:  true,
-	}
+		Title:            "Doctor as Patient Count"}
 	testService.CreateReservation(reservation)
 
 	count, err := testService.GetReservationsCount(doctor2ID, "doctor", "upcoming")
@@ -1033,9 +991,7 @@ func TestCancelAppointment_AlreadyCanceledTwice(t *testing.T) {
 		PatientID:        patientID,
 		AppointmentStart: startTime,
 		AppointmentEnd:   startTime.Add(30 * time.Minute),
-		Title:            "Cancel Twice Test",
-		IsDoctorPatient:  false,
-	}
+		Title:            "Cancel Twice Test"}
 	testService.CreateReservation(reservation)
 
 	var appointmentID uuid.UUID

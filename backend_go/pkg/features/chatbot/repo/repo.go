@@ -62,7 +62,7 @@ func (r *ChatbotRepo) EnsureDoctorPatientAccess(ctx context.Context, doctorID, p
 			FROM appointments a
 			WHERE a.doctor_id = $1
 			  AND a.patient_id = $2
-			  AND COALESCE(a.is_doctor_patient, false) = false
+			 
 		)
 	`, doctorID, patientID).Scan(&allowed)
 	if err != nil {

@@ -59,7 +59,7 @@ func (h *ClinicalRecordsHandler) GetMedicalRecordsByCategory(c *gin.Context) {
 				`SELECT EXISTS(
 					SELECT 1
 					FROM appointments
-					WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+					WHERE doctor_id = $1 AND patient_id = $2
 				)`,
 				callerUserID,
 				requestedPatientID,
@@ -223,7 +223,7 @@ func (h *ClinicalRecordsHandler) UploadAndShareClinicalDocument(c *gin.Context) 
 		`SELECT EXISTS(
 			SELECT 1
 			FROM appointments
-			WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+			WHERE doctor_id = $1 AND patient_id = $2
 		)`,
 		effectiveDoctorID,
 		patientID,
@@ -476,7 +476,7 @@ func (h *ClinicalRecordsHandler) GetEligibleDoctorsForConsent(c *gin.Context) {
 			'doctor' as role
 		FROM doctor_info d
 		JOIN appointments a ON a.doctor_id = d.doctor_id
-		WHERE a.patient_id = $1 AND COALESCE(a.is_doctor_patient, false) = false
+		WHERE a.patient_id = $1
 		ORDER BY d.first_name, d.last_name
 		LIMIT $2 OFFSET $3
 		`,
@@ -618,7 +618,7 @@ func (h *ClinicalRecordsHandler) GrantConsent(c *gin.Context) {
 		`SELECT EXISTS(
 			SELECT 1
 			FROM appointments
-			WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+			WHERE doctor_id = $1 AND patient_id = $2
 		)`,
 		req.DoctorID,
 		callerUserID,
@@ -699,7 +699,7 @@ func (h *ClinicalRecordsHandler) RequestConsent(c *gin.Context) {
 		`SELECT EXISTS(
 			SELECT 1
 			FROM appointments
-			WHERE doctor_id = $1 AND patient_id = $2 AND COALESCE(is_doctor_patient, false) = false
+			WHERE doctor_id = $1 AND patient_id = $2
 		)`,
 		effectiveDoctorID,
 		req.PatientID,

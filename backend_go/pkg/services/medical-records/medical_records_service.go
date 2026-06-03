@@ -733,7 +733,7 @@ func (s *MedicalRecordsService) GetEligiblePatientsForDoctor(doctorID string, li
 			'patient' as role
 		FROM patient_info p
 		JOIN appointments a ON a.patient_id = p.patient_id
-		WHERE a.doctor_id = $1 AND COALESCE(a.is_doctor_patient, false) = false
+		WHERE a.doctor_id = $1
 		ORDER BY p.first_name, p.last_name
 		LIMIT $2 OFFSET $3
 	`

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import Colors from '@/constants/Colors';
 import { useMyProfile } from '@/features/profile';
 import { setAppLanguage } from '@/lib/i18n';
-import { useAuth } from '@/shared/auth';
+import { useAuth, type UserType } from '@/shared/auth';
 
 function useClientOnlyValue<S, C>(server: S, client: C): S | C {
   const [value, setValue] = React.useState<S | C>(Platform.OS === 'web' ? server : client);
@@ -35,6 +35,7 @@ function ScrollableTabBar(props: any) {
   const enableScroll = scrollEnabled !== undefined ? Boolean(scrollEnabled) : true;
   const { t, i18n } = useTranslation();
   const { profile } = useMyProfile();
+  const { user, switchRole } = useAuth();
 
   const showUserName = width >= 420;
   const photoUri = profile?.profilePictureUrl || '';
@@ -61,6 +62,31 @@ function ScrollableTabBar(props: any) {
   const currentLangMeta = React.useMemo(() => {
     return LANG_OPTIONS.find((o) => o.lng === (currentLang as any)) || LANG_OPTIONS[0];
   }, [LANG_OPTIONS, currentLang]);
+
+  const roles = React.useMemo(() => (user?.roles || []) as UserType[], [user]);
+  const activeRole = (user?.activeRole || user?.userType || '') as UserType;
+  const hasMultipleRoles = roles.length > 1;
+
+  const ROLE_META: Record<UserType, { label: string; icon: React.ComponentProps<typeof FontAwesome>['name']; color: string }> = {
+    doctor: { label: t('roles.doctor', { defaultValue: 'Doctor' }), icon: 'user-md', color: '#2563EB' },
+    patient: { label: t('roles.patient', { defaultValue: 'Patient' }), icon: 'heart', color: '#059669' },
+    receptionist: { label: t('roles.receptionist', { defaultValue: 'Receptionist' }), icon: 'briefcase', color: '#D97706' },
+  };
+
+  const openRoleSwitcher = React.useCallback(() => {
+    if (!hasMultipleRoles) return;
+    const title = t('roles.switchTitle', { defaultValue: 'Switch Role' });
+    const buttons = roles
+      .filter((r) => r !== activeRole)
+      .map((role) => ({
+        text: ROLE_META[role]?.label || role,
+        onPress: () => switchRole(role),
+      }));
+    Alert.alert(title, undefined, [
+      ...buttons,
+      { text: t('common.cancel', { defaultValue: 'Cancel' }), style: 'cancel' },
+    ]);
+  }, [hasMultipleRoles, roles, activeRole, t, switchRole]);
 
   const openLanguagePicker = React.useCallback(() => {
     const title = t('settings.language', { defaultValue: 'Language' });
@@ -156,6 +182,47 @@ function ScrollableTabBar(props: any) {
             </Text>
           ) : null}
         </Pressable>
+
+        {hasMultipleRoles ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('roles.switchTitle', { defaultValue: 'Switch Role' })}
+            onPress={openRoleSwitcher}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              marginLeft: 6,
+              marginRight: 6,
+              paddingVertical: 8,
+              paddingHorizontal: 10,
+              borderRadius: 16,
+              backgroundColor: ROLE_META[activeRole]?.color ? `${ROLE_META[activeRole].color}15` : '#F3F4F6',
+              borderWidth: 1,
+              borderColor: ROLE_META[activeRole]?.color ? `${ROLE_META[activeRole].color}30` : 'transparent',
+              opacity: pressed ? 0.7 : 1,
+              maxWidth: showUserName ? 160 : 48,
+            })}
+          >
+            <FontAwesome
+              name={ROLE_META[activeRole]?.icon || 'user'}
+              size={16}
+              color={ROLE_META[activeRole]?.color || '#6B7280'}
+            />
+            {showUserName ? (
+              <Text
+                style={{
+                  marginLeft: 6,
+                  fontSize: 12,
+                  fontWeight: '800',
+                  color: ROLE_META[activeRole]?.color || '#1F2937',
+                }}
+                numberOfLines={1}
+              >
+                {ROLE_META[activeRole]?.label || activeRole}
+              </Text>
+            ) : null}
+          </Pressable>
+        ) : null}
 
         <ScrollView
           horizontal
@@ -277,9 +344,9 @@ export default function TabLayout() {
   const inactiveTintColor = Colors[colorScheme ?? 'light'].tabIconDefault;
   const scrollEnabled = Platform.OS !== 'web';
 
-  const userType = String((user as any)?.userType || '').trim().toLowerCase();
-  const isDoctor = userType === 'doctor';
-  const isReceptionist = userType === 'receptionist';
+  const activeRole = (user?.activeRole || (user as any)?.userType || '') as string;
+  const isDoctor = activeRole === 'doctor';
+  const isReceptionist = activeRole === 'receptionist';
 
   const allowedRouteNames = React.useMemo(() => {
     const base = ['home', 'search', 'feed', 'messages', 'reports', 'appointments', 'records', 'settings'];
