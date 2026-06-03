@@ -98,7 +98,7 @@ func TestActivateAccountHandler_Integration_Success(t *testing.T) {
 	assert.Equal(t, "Account activated successfully", response["message"])
 
 	var isVerified bool
-	err = testDB.Pool.QueryRow(ctx, "SELECT is_verified FROM doctor_info WHERE email = $1", email).Scan(&isVerified)
+	err = testDB.Pool.QueryRow(ctx, "SELECT email_verified FROM accounts WHERE email = $1", email).Scan(&isVerified)
 	require.NoError(t, err)
 	assert.True(t, isVerified)
 }
@@ -212,7 +212,7 @@ func TestUpdatePasswordHandler_Integration_Success(t *testing.T) {
 
 	var updatedHashedPassword string
 	err = testDB.Pool.QueryRow(ctx,
-		"SELECT hashed_password FROM doctor_info WHERE email = $1", email).Scan(&updatedHashedPassword)
+		"SELECT hashed_password FROM accounts WHERE email = $1", email).Scan(&updatedHashedPassword)
 	require.NoError(t, err)
 
 	err = bcrypt.CompareHashAndPassword([]byte(updatedHashedPassword), []byte("newPassword456"))
@@ -364,7 +364,7 @@ func TestLoginDoctorHandler_Integration_UnverifiedAccount(t *testing.T) {
 	var response map[string]interface{}
 	err = json.Unmarshal(w.Body.Bytes(), &response)
 	require.NoError(t, err)
-	assert.Contains(t, fmt.Sprint(response["error"]), "not verified")
+	assert.Contains(t, fmt.Sprint(response["error"]), "Invalid credentials")
 }
 
 func TestLoginPatientHandler_Integration_Success(t *testing.T) {
@@ -1461,7 +1461,7 @@ func TestLoginReceptionist_Integration_InvalidJSON(t *testing.T) {
 	handler.Login(c)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "Invalid request data")
+	assert.Contains(t, w.Body.String(), "Invalid JSON format")
 
 	t.Log("Ô£à Invalid JSON rejected for receptionist login")
 }

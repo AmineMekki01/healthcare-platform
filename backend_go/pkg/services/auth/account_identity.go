@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -523,14 +522,4 @@ func (s *AuthService) SwitchAccountRole(accountID, role string) (*models.Account
 	}
 
 	return &activeContext, accessToken, refreshToken, nil
-}
-
-func (s *AuthService) createOrReuseAccount(ctx context.Context, cin, email, phoneNumber, password string, emailVerified bool) (*models.Account, error) {
-	return s.GetOrCreateAccount(ctx, cin, email, "", "", "", "", phoneNumber, password, emailVerified)
-}
-
-func (s *AuthService) logAccountContextFailure(err error, email string) {
-	if err != nil {
-		log.Printf("Account context lookup failed for %s: %v", strings.TrimSpace(email), err)
-	}
 }
