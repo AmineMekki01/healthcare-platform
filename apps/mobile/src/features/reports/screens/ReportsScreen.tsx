@@ -45,7 +45,10 @@ export default function ReportsScreen() {
   const isArabic = String(i18n.language || '').toLowerCase().startsWith('ar');
 
   const contentStyle = Platform.OS === 'web' ? ({ width: '100%', maxWidth: '85%', alignSelf: 'center' } as const) : undefined;
-  const cardStyle = Platform.OS === 'web' ? ({ width: '100%', maxWidth: 420, alignSelf: 'center' } as const) : undefined;
+  const cardStyle =
+    Platform.OS === 'web'
+      ? ({ width: '100%', maxWidth: 420, alignSelf: 'center' } as const)
+      : ({ width: '100%' } as const);
 
   const load = React.useCallback(async () => {
     if (!effectiveDoctorId) return;
@@ -197,7 +200,7 @@ export default function ReportsScreen() {
 
               {!loading && filtered.length === 0 ? <Text className="mt-4 text-center font-semibold text-hc-muted">{t('reports.empty')}</Text> : null}
 
-              <View className="mt-4 flex-row flex-wrap gap-3 rounded-3xl bg-hc-surface p-3">
+              <View className="mt-4 flex-row flex-wrap gap-3">
                 {filtered.map((r) => {
                   const patient = localizedName(
                     { firstName: r.patientFirstName, lastName: r.patientLastName, firstNameAr: r.patientFirstNameAr, lastNameAr: r.patientLastNameAr },
@@ -205,30 +208,55 @@ export default function ReportsScreen() {
                   );
                   const createdAt = formatDate(r.createdAt || null, i18n.language);
                   const diagnosis = String(r.diagnosisName || '-');
+                  const medCount = Array.isArray(r.medications) ? r.medications.length : 0;
+                  const hasReferral = Boolean(r.referralNeeded);
 
                   return (
-                    <View key={r.reportId} className="mt-3 overflow-hidden rounded-3xl border border-hc-border bg-white shadow-sm" style={cardStyle}>
+                    <View key={r.reportId} className="overflow-hidden rounded-3xl border border-hc-border bg-white shadow-sm" style={cardStyle}>
+                      <View style={{ height: 4, backgroundColor: '#312E81' }} />
                       <View className="p-4">
-                        <Text className="text-base font-extrabold text-hc-text" numberOfLines={1}>
-                          {patient || '-'}
-                        </Text>
-                        <Text className="mt-1 text-sm font-semibold text-hc-muted" numberOfLines={1}>
+                        <Text className="text-lg font-extrabold text-hc-text" numberOfLines={1}>
                           {diagnosis}
                         </Text>
 
-                        <View className="mt-3 flex-row items-center gap-2">
-                          <FontAwesome name="calendar" size={14} color="#6B7280" />
-                          <Text className="text-sm font-semibold text-hc-text">{createdAt}</Text>
+                        <View className="mt-2 flex-row items-center gap-3">
+                          <View className="h-9 w-9 items-center justify-center rounded-full bg-hc-primary/10">
+                            <FontAwesome name="user" size={16} color="#312E81" />
+                          </View>
+                          <Text className="flex-1 text-sm font-extrabold text-hc-text" numberOfLines={1}>
+                            {patient || '-'}
+                          </Text>
                         </View>
 
-                        <View className="mt-4 flex-row gap-3">
-                          <Pressable
-                            className="flex-1 rounded-2xl border border-hc-primary bg-white px-3 py-3"
-                            onPress={() => router.push(`/reports/${r.reportId}` as any)}
-                          >
-                            <Text className="text-center font-extrabold text-hc-primary">{t('reports.actions.viewReport')}</Text>
-                          </Pressable>
+                        <View className="mt-3 flex-row flex-wrap items-center gap-2">
+                          <View className="flex-row items-center gap-1.5 rounded-xl bg-hc-surface px-2.5 py-1">
+                            <FontAwesome name="calendar" size={11} color="#9CA3AF" />
+                            <Text className="text-[11px] font-semibold text-hc-muted">{createdAt}</Text>
+                          </View>
+                          {medCount > 0 ? (
+                            <View className="flex-row items-center gap-1.5 rounded-xl bg-hc-primary/10 px-2.5 py-1">
+                              <FontAwesome name="medkit" size={11} color="#312E81" />
+                              <Text className="text-[11px] font-extrabold text-hc-primary">
+                                {medCount} {t('reports.meds', { defaultValue: 'meds', count: medCount })}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {hasReferral ? (
+                            <View className="flex-row items-center gap-1.5 rounded-xl bg-amber-50 px-2.5 py-1">
+                              <FontAwesome name="share" size={11} color="#D97706" />
+                              <Text className="text-[11px] font-extrabold text-amber-700">
+                                {t('reports.referral', { defaultValue: 'Referral' })}
+                              </Text>
+                            </View>
+                          ) : null}
                         </View>
+
+                        <Pressable
+                          className="mt-3 rounded-2xl bg-hc-primary px-3 py-2.5"
+                          onPress={() => router.push(`/reports/${r.reportId}` as any)}
+                        >
+                          <Text className="text-center text-sm font-extrabold text-white">{t('reports.actions.viewReport')}</Text>
+                        </Pressable>
                       </View>
                     </View>
                   );
