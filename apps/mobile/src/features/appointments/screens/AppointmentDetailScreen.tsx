@@ -205,6 +205,18 @@ export default function AppointmentDetailScreen() {
                 </View>
               ) : null}
 
+              <View className="mt-5 rounded-2xl bg-hc-surface px-4 py-4">
+                <Text className="text-xs font-bold text-hc-muted">{t('appointments.details.reportLabel', { defaultValue: 'Medical Report' })}</Text>
+                <View className="mt-2 flex-row items-center gap-2">
+                  <FontAwesome name={hasReport ? 'check-circle' : 'circle-o'} size={16} color={hasReport ? '#10B981' : '#9CA3AF'} />
+                  <Text className={`text-sm font-extrabold ${hasReport ? 'text-hc-success' : 'text-hc-muted'}`}>
+                    {hasReport
+                      ? t('appointments.report.exists', { defaultValue: 'Report available' })
+                      : t('appointments.report.none', { defaultValue: 'No report yet' })}
+                  </Text>
+                </View>
+              </View>
+
               <View className="mt-6 flex-row gap-3">
                 {canWriteReport ? (
                   <Pressable className="flex-1 rounded-2xl bg-hc-primary px-3 py-3" onPress={() => router.push(`/appointments/report/${appointmentId}` as any)}>
