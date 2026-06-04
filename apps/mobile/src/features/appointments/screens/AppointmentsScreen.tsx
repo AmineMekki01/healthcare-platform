@@ -166,12 +166,18 @@ const StatusPill = ({ kind, label }: { kind: 'upcoming' | 'completed' | 'cancele
   );
 };
 
-const AvatarCircle = () => {
+const AvatarCircle = ({ kind }: { kind?: 'upcoming' | 'completed' | 'canceled' }) => {
+  const bg =
+    kind === 'canceled'
+      ? 'bg-hc-error/10'
+      : kind === 'completed'
+        ? 'bg-hc-surface'
+        : 'bg-hc-primary/10';
+  const iconColor =
+    kind === 'canceled' ? '#EF4444' : kind === 'completed' ? '#6B7280' : '#312E81';
   return (
-    <View className="h-14 w-14 items-center justify-center rounded-full bg-white">
-      <View className="h-14 w-14 items-center justify-center rounded-full border border-hc-border bg-hc-surface">
-        <FontAwesome name="user" size={20} color="#6B7280" />
-      </View>
+    <View className={`h-11 w-11 items-center justify-center rounded-full ${bg}`}>
+      <FontAwesome name="user" size={18} color={iconColor} />
     </View>
   );
 };
@@ -278,12 +284,6 @@ export default function AppointmentsScreen() {
   const userId = user?.userId || '';
   const userType = user?.userType;
   const assignedDoctorId = userType === 'receptionist' && user?.assignedDoctorId ? String(user.assignedDoctorId) : '';
-
-  React.useEffect(() => {
-    if (!createOpen) return;
-    setCreateError('');
-    setCreateConflicts([]);
-  }, [createDate, createEndTime, createOpen, createStartTime]);
 
   const load = React.useCallback(async () => {
     if (!userId || !userType) return;
@@ -745,6 +745,22 @@ export default function AppointmentsScreen() {
     }
   }, [activeDoctorIdForCreate, findLocalCreateConflicts, isReceptionistView, t, validateCreateDateTime]);
 
+  React.useEffect(() => {
+    if (!createOpen) return;
+    setCreateError('');
+    setCreateConflicts([]);
+
+    const hasDate = String(createDate || '').trim().length > 0;
+    const hasStart = String(createStartTime || '').trim().length > 0;
+    const hasEnd = String(createEndTime || '').trim().length > 0;
+    if (!hasDate || !hasStart || !hasEnd) return;
+
+    const timer = setTimeout(() => {
+      checkCreateConflicts();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [createDate, createEndTime, createOpen, createStartTime, checkCreateConflicts]);
+
   const submitCreateAppointment = React.useCallback(async () => {
     const doctorId = String(activeDoctorIdForCreate || '').trim();
     const patientId = String(selectedCreatePatient?.patientId || '').trim();
@@ -977,8 +993,6 @@ export default function AppointmentsScreen() {
     Platform.OS === 'web'
       ? ({ width: '100%', maxWidth: 400, alignSelf: 'center' } as const)
       : ({ width: '100%', alignSelf: 'center' } as const);
-  const actionButtonsRowClass = Platform.OS === 'web' ? 'w-[45%] mt-4 flex-row gap-3' : 'w-[100%] mt-4 flex-col gap-3';
-
   return (
     <View className="flex-1 bg-hc-surface">
       <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 28 }}>
@@ -1261,7 +1275,7 @@ export default function AppointmentsScreen() {
                   </View>
                 </View>
               ) : (
-                <View key={tab} className="mt-4 flex-row flex-wrap gap-3 rounded-3xl bg-hc-surface p-3">
+                <View key={tab} className="mt-4 flex-row flex-wrap gap-3">
                   {filtered.map((r, idx) => {
                     const doctor = localizedName(
                       { firstName: r.doctorFirstName, lastName: r.doctorLastName, firstNameAr: r.doctorFirstNameAr, lastNameAr: r.doctorLastNameAr },
@@ -1281,7 +1295,7 @@ export default function AppointmentsScreen() {
                     const date = formatDate(r.appointmentStart, i18n.language);
                     const timeStart = formatTime(r.appointmentStart, i18n.language);
                     const timeEnd = formatTime(r.appointmentEnd, i18n.language);
-                    const timeRange = timeEnd ? `${timeStart} - ${timeEnd}` : timeStart;
+                    const timeRange = timeEnd ? `${timeStart} – ${timeEnd}` : timeStart;
 
                     const kind: 'upcoming' | 'completed' | 'canceled' = r.canceled ? 'canceled' : tab === 'completed' ? 'completed' : 'upcoming';
                     const statusLabel = r.canceled
@@ -1293,44 +1307,72 @@ export default function AppointmentsScreen() {
                     const canCancel = tab === 'upcoming' && !r.canceled;
                     const canWriteReport = userType === 'doctor' && tab === 'completed' && !r.canceled && !Boolean(r.reportExists);
 
+                    const statusBarColor =
+                      kind === 'canceled' ? '#EF4444' : kind === 'completed' ? '#9CA3AF' : '#22C1C3';
+
                     return (
                       <View
                         key={`${tab}-${r.appointmentId}-${String(r.appointmentStart || '')}-${String(r.appointmentEnd || '')}-${r.canceled ? '1' : '0'}-${idx}`}
-                        className="mt-3 overflow-hidden rounded-3xl border border-hc-border bg-white shadow-sm"
+                        className="overflow-hidden rounded-3xl border border-hc-border bg-white shadow-sm"
                         style={cardStyle}
                       >
+                        <View style={{ height: 4, backgroundColor: statusBarColor }} />
                         <View className="p-4">
-                          <View className="flex-row items-start justify-between">
-                            <View className="flex-row items-center gap-3">
-                              <AvatarCircle />
-                              <View className="flex-1 pr-2">
-                                <Text className="text-base font-extrabold text-hc-text" numberOfLines={1}>
-                                  {primary || t('profile.unknown')}
-                                </Text>
-                                {subtitle ? (
-                                  <Text className="mt-1 text-sm font-semibold text-hc-muted" numberOfLines={1}>
-                                    {subtitle}
+                          {/* Title + status */}
+                          <View className="flex-row items-start justify-between gap-2">
+                            <Text className="flex-1 text-lg font-extrabold text-hc-text" numberOfLines={1}>
+                              {r.title || defaultCreateTitle}
+                            </Text>
+                            <View className="flex-row items-center gap-2">
+                              {r.reportExists ? (
+                                <View className="flex-row items-center gap-1 rounded-full bg-hc-primary/10 px-2 py-0.5">
+                                  <FontAwesome name="file-text" size={10} color="#312E81" />
+                                  <Text className="text-[10px] font-extrabold text-hc-primary">
+                                    {t('appointments.report.exists', { defaultValue: 'Report' })}
                                   </Text>
-                                ) : null}
-                              </View>
+                                </View>
+                              ) : null}
+                              <StatusPill kind={kind} label={statusLabel} />
                             </View>
-
-                            <StatusPill kind={kind} label={statusLabel} />
                           </View>
 
-                        <View className="mt-3 flex-row items-center gap-5">
-                          <View className="flex-row items-center gap-2">
-                            <FontAwesome name="calendar" size={14} color="#6B7280" />
-                            <Text className="text-sm font-semibold text-hc-text">{date}</Text>
+                          {/* Person */}
+                          <View className="mt-2 flex-row items-center gap-3">
+                            <AvatarCircle kind={kind} />
+                            <View className="flex-1">
+                              <Text className="text-sm font-extrabold text-hc-text" numberOfLines={1}>
+                                {primary || t('profile.unknown')}
+                              </Text>
+                              {subtitle ? (
+                                <Text className="text-xs font-semibold text-hc-muted" numberOfLines={1}>
+                                  {subtitle}
+                                </Text>
+                              ) : null}
+                            </View>
                           </View>
-                          <View className="flex-row items-center gap-2">
-                            <FontAwesome name="clock-o" size={14} color="#6B7280" />
-                            <Text className="text-sm font-semibold text-hc-text">{timeRange}</Text>
-                          </View>
-                        </View>
 
-                        <View className="mt-4 flex-row items-center justify-between">
-                          <View className="flex-row gap-3">
+                          {/* Date / time */}
+                          <View className="mt-3 flex-row items-center gap-3">
+                            <View className="flex-row items-center gap-1.5 rounded-xl bg-hc-surface px-2.5 py-1">
+                              <FontAwesome name="calendar" size={12} color="#9CA3AF" />
+                              <Text className="text-xs font-semibold text-hc-muted">{date}</Text>
+                            </View>
+                            <View className="flex-row items-center gap-1.5 rounded-xl bg-hc-surface px-2.5 py-1">
+                              <FontAwesome name="clock-o" size={12} color="#9CA3AF" />
+                              <Text className="text-xs font-semibold text-hc-muted">{timeRange}</Text>
+                            </View>
+                          </View>
+
+                          {/* Actions */}
+                          <View className="mt-3 flex-row items-center gap-2">
+                            <Pressable
+                              className="flex-1 rounded-2xl bg-hc-primary px-3 py-2.5"
+                              onPress={() => openDetails(r.appointmentId)}
+                            >
+                              <Text className="text-center text-sm font-extrabold text-white">
+                                {t('appointments.actions.viewDetails')}
+                              </Text>
+                            </Pressable>
                             <Pressable
                               className="h-10 w-10 items-center justify-center rounded-2xl bg-hc-surface"
                               onPress={() => downloadIcs(r, doctor, date, timeRange)}
@@ -1343,27 +1385,36 @@ export default function AppointmentsScreen() {
                             >
                               <FontAwesome name="share-alt" size={16} color="#312E81" />
                             </Pressable>
+                            {canCancel ? (
+                              <Pressable
+                                className="h-10 w-10 items-center justify-center rounded-2xl bg-hc-error"
+                                onPress={() => beginCancel(r)}
+                              >
+                                <FontAwesome name="times" size={16} color="white" />
+                              </Pressable>
+                            ) : null}
+                            {r.reportExists ? (
+                              <Pressable
+                                className="h-10 w-10 items-center justify-center rounded-2xl bg-hc-primary"
+                                onPress={() => {
+                                  const rid = String((r as any)?.reportId || '').trim();
+                                  if (rid) router.push(`/reports/${rid}` as any);
+                                }}
+                              >
+                                <FontAwesome name="file-text" size={16} color="white" />
+                              </Pressable>
+                            ) : canWriteReport ? (
+                              <Pressable
+                                className="h-10 w-10 items-center justify-center rounded-2xl bg-hc-success"
+                                onPress={() => openWriteReport(r.appointmentId)}
+                              >
+                                <FontAwesome name="pencil" size={16} color="white" />
+                              </Pressable>
+                            ) : null}
                           </View>
                         </View>
-
-                        <View className={actionButtonsRowClass}>
-                          <Pressable className="w-full rounded-2xl border border-hc-primary bg-white px-3 py-3" onPress={() => openDetails(r.appointmentId)}>
-                            <Text className="text-center font-extrabold text-hc-primary">{t('appointments.actions.viewDetails')}</Text>
-                          </Pressable>
-                          {canCancel ? (
-                            <Pressable className="w-full rounded-2xl bg-hc-error px-3 py-3" onPress={() => beginCancel(r)}>
-                              <Text className="text-center font-extrabold text-white">{t('appointments.actions.cancel')}</Text>
-                            </Pressable>
-                          ) : null}
-                          {canWriteReport ? (
-                            <Pressable className="w-full rounded-2xl bg-hc-primary px-3 py-3" onPress={() => openWriteReport(r.appointmentId)}>
-                              <Text className="text-center font-extrabold text-white">{t('appointments.actions.writeReport')}</Text>
-                            </Pressable>
-                          ) : null}
-                        </View>
                       </View>
-                    </View>
-                  );
+                    );
                   })}
                 </View>
               )}
@@ -1573,22 +1624,35 @@ export default function AppointmentsScreen() {
                   multiline
                 />
 
-                <Pressable className="mt-4 rounded-xl border border-hc-border bg-white px-4 py-3" onPress={checkCreateConflicts} disabled={checkingCreateConflicts}>
-                  {checkingCreateConflicts ? (
-                    <ActivityIndicator />
-                  ) : (
-                    <Text className="text-center font-extrabold text-hc-text">{t('receptionist.createAppointment.actions.checkConflicts')}</Text>
-                  )}
-                </Pressable>
-
                 {createConflicts.length > 0 ? (
                   <View className="mt-4 rounded-2xl border border-hc-border bg-hc-errorBg px-4 py-3">
                     <Text className="text-sm font-extrabold text-hc-error">{t('receptionist.createAppointment.conflictsTitle')}</Text>
-                    {createConflicts.slice(0, 3).map((c, idx) => (
-                      <Text key={`${c.appointmentId}-${idx}`} className="mt-1 text-xs font-semibold text-hc-error">
-                        {String(c.appointmentStart)} - {String(c.appointmentEnd)}
-                      </Text>
-                    ))}
+                    {createConflicts.slice(0, 3).map((c, idx) => {
+                      const conflictAppt = allReservations.find((r) => String(r.appointmentId) === String(c.appointmentId));
+                      const conflictPatient = conflictAppt
+                        ? localizedName(
+                            { firstName: conflictAppt.patientFirstName, lastName: conflictAppt.patientLastName, firstNameAr: conflictAppt.patientFirstNameAr, lastNameAr: conflictAppt.patientLastNameAr },
+                            isArabic
+                          )
+                        : '';
+                      const cDate = formatDate(c.appointmentStart, i18n.language);
+                      const cStart = formatTime(c.appointmentStart, i18n.language);
+                      const cEnd = formatTime(c.appointmentEnd, i18n.language);
+                      const cTimeRange = cEnd ? `${cStart} – ${cEnd}` : cStart;
+                      return (
+                        <View key={`${c.appointmentId}-${idx}`} className="mt-2 rounded-xl bg-white px-3 py-2">
+                          <View className="flex-row items-center justify-between">
+                            <Text className="text-xs font-extrabold text-hc-text" numberOfLines={1}>
+                              {conflictPatient || t('profile.unknown')}
+                            </Text>
+                            <Text className="text-[10px] font-semibold text-hc-muted">{cDate}</Text>
+                          </View>
+                          <Text className="mt-1 text-[11px] font-semibold text-hc-error">
+                            {t('appointments.conflict.time', { defaultValue: 'Blocked: {{time}}', time: cTimeRange })}
+                          </Text>
+                        </View>
+                      );
+                    })}
                   </View>
                 ) : null}
               </View>
