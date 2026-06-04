@@ -100,53 +100,112 @@ export default function ReportDetailScreen() {
 
           {!loading && report ? (
             <View className="mt-6 rounded-3xl border border-hc-border bg-white px-4 py-5" style={paperStyle}>
-              <Text className="text-base font-extrabold text-hc-text" numberOfLines={2}>
-                {patientName || '-'}
-              </Text>
-              <Text className="mt-1 text-sm font-semibold text-hc-muted" numberOfLines={2}>
-                {createdAt}
-              </Text>
+              {/* Hero */}
+              <View className="flex-row items-center gap-3">
+                <View className="h-12 w-12 items-center justify-center rounded-full bg-hc-primary/10">
+                  <FontAwesome name="user" size={20} color="#312E81" />
+                </View>
+                <View className="flex-1">
+                  <Text className="text-xl font-extrabold text-hc-text" numberOfLines={1}>
+                    {patientName || '-'}
+                  </Text>
+                  <View className="mt-1 flex-row items-center gap-2">
+                    <FontAwesome name="stethoscope" size={11} color="#9CA3AF" />
+                    <Text className="text-xs font-semibold text-hc-muted">{doctorName || '-'}</Text>
+                  </View>
+                </View>
+              </View>
 
+              <View className="mt-3 flex-row items-center gap-2">
+                <View className="flex-row items-center gap-1.5 rounded-xl bg-hc-surface px-2.5 py-1">
+                  <FontAwesome name="calendar" size={11} color="#9CA3AF" />
+                  <Text className="text-[11px] font-semibold text-hc-muted">{createdAt}</Text>
+                </View>
+                {report.diagnosisMade ? (
+                  <View className="flex-row items-center gap-1.5 rounded-xl bg-hc-success/10 px-2.5 py-1">
+                    <FontAwesome name="check" size={11} color="#10B981" />
+                    <Text className="text-[11px] font-extrabold text-hc-success">
+                      {t('reports.diagnosis.confirmed', { defaultValue: 'Diagnosed' })}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Diagnosis */}
               <View className="mt-5 rounded-2xl bg-hc-surface px-4 py-4">
-                <Text className="text-xs font-bold text-hc-muted">{t('appointments.modes.doctor')}</Text>
-                <Text className="mt-1 text-base font-extrabold text-hc-text">{doctorName || '-'}</Text>
-
-                <Text className="mt-4 text-xs font-bold text-hc-muted">{t('reports.fields.diagnosisName')}</Text>
-                <Text className="mt-1 text-sm font-semibold text-hc-text">{String(report.diagnosisName || '-')}</Text>
+                <View className="flex-row items-center gap-2">
+                  <View className="h-8 w-8 items-center justify-center rounded-full bg-white">
+                    <FontAwesome name="heartbeat" size={14} color="#312E81" />
+                  </View>
+                  <Text className="text-xs font-extrabold text-hc-text">{t('reports.fields.diagnosisName')}</Text>
+                </View>
+                <Text className="mt-2 text-base font-extrabold text-hc-text">{String(report.diagnosisName || '-')}</Text>
 
                 {report.diagnosisDetails ? (
                   <>
-                    <Text className="mt-4 text-xs font-bold text-hc-muted">{t('reports.fields.diagnosisDetails')}</Text>
+                    <View className="mt-3 border-t border-hc-border/50" />
+                    <Text className="mt-3 text-xs font-bold text-hc-muted">{t('reports.fields.diagnosisDetails')}</Text>
                     <Text className="mt-1 text-sm font-semibold text-hc-text">{String(report.diagnosisDetails)}</Text>
                   </>
                 ) : null}
 
                 {report.reportContent ? (
                   <>
-                    <Text className="mt-4 text-xs font-bold text-hc-muted">{t('reports.fields.reportContent')}</Text>
+                    <View className="mt-3 border-t border-hc-border/50" />
+                    <Text className="mt-3 text-xs font-bold text-hc-muted">{t('reports.fields.reportContent')}</Text>
                     <Text className="mt-1 text-sm font-semibold text-hc-text">{String(report.reportContent)}</Text>
                   </>
                 ) : null}
               </View>
 
+              {/* Medications */}
               {Array.isArray(report.medications) && report.medications.length > 0 ? (
-                <View className="mt-5 rounded-2xl bg-hc-surface px-4 py-4">
+                <View className="mt-5">
                   <Text className="text-xs font-extrabold text-hc-text">{t('reports.fields.medications')}</Text>
-                  {report.medications.map((m, idx) => {
-                    const line = [m.medicationName, m.dosage, m.frequency, m.duration].filter(Boolean).join(' · ');
-                    return (
-                      <View key={idx} className="mt-3 rounded-2xl border border-hc-border bg-white px-3 py-3">
-                        <Text className="text-sm font-extrabold text-hc-text">{line || '-'}</Text>
-                        {m.instructions ? <Text className="mt-1 text-xs font-semibold text-hc-muted">{String(m.instructions)}</Text> : null}
+                  <View className="mt-2 flex-col gap-2">
+                    {report.medications.map((m, idx) => (
+                      <View key={idx} className="rounded-2xl border border-hc-border bg-white px-3 py-3">
+                        <View className="flex-row items-center gap-2">
+                          <View className="h-7 w-7 items-center justify-center rounded-full bg-hc-primary/10">
+                            <FontAwesome name="medkit" size={12} color="#312E81" />
+                          </View>
+                          <Text className="flex-1 text-sm font-extrabold text-hc-text" numberOfLines={1}>
+                            {m.medicationName || '-'}
+                          </Text>
+                        </View>
+                        <View className="mt-2 flex-row flex-wrap gap-2">
+                          {m.dosage ? (
+                            <View className="rounded-lg bg-hc-surface px-2 py-1">
+                              <Text className="text-[10px] font-semibold text-hc-muted">{m.dosage}</Text>
+                            </View>
+                          ) : null}
+                          {m.frequency ? (
+                            <View className="rounded-lg bg-hc-surface px-2 py-1">
+                              <Text className="text-[10px] font-semibold text-hc-muted">{m.frequency}</Text>
+                            </View>
+                          ) : null}
+                          {m.duration ? (
+                            <View className="rounded-lg bg-hc-surface px-2 py-1">
+                              <Text className="text-[10px] font-semibold text-hc-muted">{m.duration}</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        {m.instructions ? (
+                          <Text className="mt-2 text-xs font-semibold text-hc-muted">{String(m.instructions)}</Text>
+                        ) : null}
                       </View>
-                    );
-                  })}
+                    ))}
+                  </View>
                 </View>
               ) : null}
 
+              {/* Referral */}
               {report.referralNeeded ? (
-                <View className="mt-5 rounded-2xl bg-hc-surface px-4 py-4">
-                  <Text className="text-xs font-extrabold text-hc-text">{t('reports.fields.referralNeeded')}</Text>
+                <View className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4">
+                  <View className="flex-row items-center gap-2">
+                    <FontAwesome name="share" size={14} color="#D97706" />
+                    <Text className="text-xs font-extrabold text-amber-900">{t('reports.fields.referralNeeded')}</Text>
+                  </View>
                   {report.referralSpecialty ? (
                     <Text className="mt-3 text-sm font-semibold text-hc-text">
                       {t('reports.fields.referralSpecialty')}: {String(report.referralSpecialty)}
