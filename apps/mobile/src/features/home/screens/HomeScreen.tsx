@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { apiFetch } from '@/lib/apiClient';
 import { setAppLanguage } from '@/lib/i18n';
 import { useAuth } from '@/shared/auth';
+import { LanguageSwitcher } from '@/features/auth/components';
 
 type CommunityStats = {
   totals?: {
@@ -133,28 +134,6 @@ const heroMediaShadowStyle =
     ? { boxShadow: '0px 10px 18px rgba(0, 0, 0, 0.18)' }
     : { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 10 } };
 
-const LanguagePill = ({
-  active,
-  label,
-  onPress,
-  onDark,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-  onDark?: boolean;
-}) => {
-  const activeClass = onDark ? 'rounded-xl bg-white px-3 py-2' : 'rounded-xl bg-hc-text px-3 py-2';
-  const inactiveClass = onDark ? 'rounded-xl bg-white/15 px-3 py-2' : 'rounded-xl bg-hc-surface px-3 py-2';
-  const activeTextClass = onDark ? 'font-extrabold text-hc-text' : 'font-extrabold text-white';
-  const inactiveTextClass = onDark ? 'font-extrabold text-white' : 'font-extrabold text-hc-text';
-
-  return (
-    <Pressable className={active ? activeClass : inactiveClass} onPress={onPress}>
-      <Text className={active ? activeTextClass : inactiveTextClass}>{label}</Text>
-    </Pressable>
-  );
-};
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -321,42 +300,41 @@ export default function HomeScreen() {
 
   return (
     <ScrollView className="flex-1 bg-hc-bg">
-      <View className="overflow-hidden px-5 pb-10 pt-16" style={{ backgroundColor: '#0B1220' }}>
-        <View className="absolute left-[-140px] top-[-260px] h-[460px] w-[460px] rounded-full" style={{ backgroundColor: '#4F46E5', opacity: 0.42 }} />
-        <View className="absolute right-[-170px] top-[-170px] h-[560px] w-[560px] rounded-full" style={{ backgroundColor: '#7C3AED', opacity: 0.32 }} />
+      <View className="relative overflow-hidden bg-hc-primary px-5 pb-10 pt-14">
+        <View className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white opacity-10" />
+        <View className="absolute -bottom-6 -left-6 h-24 w-24 rounded-full bg-white opacity-10" />
 
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center gap-2">
-            <View className="h-10 w-10 items-center justify-center rounded-2xl bg-white/10">
-              <FontAwesome name="plus-square" size={18} color="white" />
+            <View className="h-10 w-10 items-center justify-center rounded-2xl bg-white/15">
+              <FontAwesome name="heartbeat" size={18} color="white" />
             </View>
             <Text className="text-base font-extrabold text-white">{t('common.appName', { defaultValue: 'TBIBI' })}</Text>
           </View>
 
-          <View className="flex-row items-center gap-2 rounded-2xl bg-white/10 p-1">
-            <LanguagePill active={i18n.language === 'en'} label="EN" onPress={() => setAppLanguage('en')} onDark />
-            <LanguagePill active={i18n.language === 'fr'} label="FR" onPress={() => setAppLanguage('fr')} onDark />
-            <LanguagePill active={i18n.language === 'ar'} label="AR" onPress={() => setAppLanguage('ar')} onDark />
+          <View className="flex-row items-center gap-2">
+            <LanguageSwitcher activeLanguage={i18n.language} onChange={setAppLanguage} />
           </View>
         </View>
 
         {isLoggedIn ? (
-          <View className="mt-4 flex-row flex-wrap gap-2">
-            <Pressable className="rounded-2xl bg-white/15 px-4 py-3" onPress={() => requireAuthNavigate('/appointments')}>
-              <Text className="font-extrabold text-white">{t('tabs.appointments')}</Text>
-            </Pressable>
-            <Pressable className="rounded-2xl bg-white/15 px-4 py-3" onPress={() => requireAuthNavigate('/records')}>
-              <Text className="font-extrabold text-white">{t('tabs.records')}</Text>
-            </Pressable>
-            <Pressable className="rounded-2xl bg-white/15 px-4 py-3" onPress={() => requireAuthNavigate('/messages')}>
-              <Text className="font-extrabold text-white">{t('tabs.messages')}</Text>
-            </Pressable>
-            <Pressable className="rounded-2xl bg-white/15 px-4 py-3" onPress={() => requireAuthNavigate('/settings')}>
-              <Text className="font-extrabold text-white">{t('tabs.settings')}</Text>
-            </Pressable>
-            <Pressable className="rounded-2xl bg-white/15 px-4 py-3" onPress={() => requireAuthNavigate('/profile')}>
-              <Text className="font-extrabold text-white">{t('profile.title', { defaultValue: 'Profile' })}</Text>
-            </Pressable>
+          <View className="mt-6 flex-row flex-wrap gap-2">
+            {[
+              { label: t('tabs.appointments'), icon: 'calendar', href: '/appointments' },
+              { label: t('tabs.records'), icon: 'folder', href: '/records' },
+              { label: t('tabs.messages'), icon: 'envelope', href: '/messages' },
+              { label: t('tabs.settings'), icon: 'cog', href: '/settings' },
+              { label: t('profile.title', { defaultValue: 'Profile' }), icon: 'user', href: '/profile' },
+            ].map((item) => (
+              <Pressable
+                key={item.href}
+                className="flex-row items-center gap-2 rounded-2xl bg-white/15 px-4 py-3"
+                onPress={() => requireAuthNavigate(item.href)}
+              >
+                <FontAwesome name={item.icon as any} size={14} color="white" />
+                <Text className="font-extrabold text-white">{item.label}</Text>
+              </Pressable>
+            ))}
           </View>
         ) : null}
 
@@ -372,16 +350,23 @@ export default function HomeScreen() {
             {!isLoggedIn ? (
               <View className="mt-5 flex-row flex-wrap gap-3">
                 <Pressable
-                  className="rounded-2xl px-4 py-3"
-                  style={{ backgroundColor: '#22C1C3' }}
+                  className="rounded-2xl bg-white px-4 py-3"
                   onPress={() => router.push('/request-demo' as any)}
                 >
-                  <Text className="font-extrabold text-white">{t('home.public.hero.requestDemo', { defaultValue: 'Request demo' })}</Text>
+                  <Text className="font-extrabold text-hc-primary">{t('home.public.hero.requestDemo', { defaultValue: 'Request demo' })}</Text>
                 </Pressable>
-                <Pressable className="rounded-2xl border border-white/40 bg-white/5 px-4 py-3" onPress={() => router.push('/login')}>
+                <Pressable className="rounded-2xl border border-white/40 bg-white/10 px-4 py-3" onPress={() => router.push('/login')}>
                   <Text className="font-extrabold text-white">{t('auth.signIn', { defaultValue: 'Sign in' })}</Text>
                 </Pressable>
               </View>
+            ) : null}
+
+            {!isLoggedIn ? (
+              <Pressable className="mt-3 self-start" onPress={() => router.push('/signup' as any)}>
+                <Text className="text-xs font-extrabold text-white/80">
+                  {t('auth.noAccount', { defaultValue: "Don't have an account? Sign up" })}
+                </Text>
+              </Pressable>
             ) : null}
 
             {heroDate ? <Text className="mt-3 text-xs font-semibold text-white/60">{heroDate}</Text> : null}
@@ -469,7 +454,7 @@ export default function HomeScreen() {
             <View className="rounded-3xl bg-hc-surface p-7">
               <Text className="text-center text-2xl font-extrabold text-hc-text">{t('home.public.finalCta.title', { defaultValue: 'Ready to modernize your clinic?' })}</Text>
               <View className="mt-4 items-center">
-                <Pressable className="rounded-2xl px-6 py-3" style={{ backgroundColor: '#22C1C3' }} onPress={() => router.push('/signup' as any)}>
+                <Pressable className="rounded-2xl bg-hc-primary px-6 py-3" onPress={() => router.push('/signup' as any)}>
                   <Text className="font-extrabold text-white">{t('home.public.finalCta.button', { defaultValue: 'Sign Up Today' })}</Text>
                 </Pressable>
               </View>
@@ -477,12 +462,12 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        <View className="mt-10" style={{ backgroundColor: '#0B1220' }}>
-          <View className="px-5 py-5">
+        <View className="mt-10 bg-hc-primary">
+          <View className="px-5 py-6">
             <View className={isWide ? 'flex-row items-center justify-between' : ''}>
               <View className="flex-row items-center gap-2">
-                <View className="h-9 w-9 items-center justify-center rounded-2xl bg-white/10">
-                  <FontAwesome name="plus-square" size={16} color="white" />
+                <View className="h-9 w-9 items-center justify-center rounded-2xl bg-white/15">
+                  <FontAwesome name="heartbeat" size={16} color="white" />
                 </View>
                 <Text className="text-sm font-extrabold text-white">{t('common.appName', { defaultValue: 'TBIBI' })}</Text>
               </View>

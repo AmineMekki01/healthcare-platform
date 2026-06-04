@@ -359,6 +359,15 @@ export default function SignupScreen() {
             <Text className="mt-4 text-3xl font-extrabold text-white">
               {t('auth.signUp', { defaultValue: 'Sign up' })}
             </Text>
+
+            <Pressable
+              className="mt-3 rounded-2xl bg-white/15 px-4 py-2"
+              onPress={() => router.push('/login')}
+            >
+              <Text className="text-xs font-extrabold text-white">
+                {t('auth.alreadyHaveAccount', { defaultValue: 'Already have an account? Sign in' })}
+              </Text>
+            </Pressable>
           </View>
         </View>
 
