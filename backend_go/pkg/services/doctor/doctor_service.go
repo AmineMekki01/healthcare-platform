@@ -148,7 +148,10 @@ func (s *DoctorService) RegisterDoctor(doctor models.Doctor) (*models.Doctor, er
 
 	query := `
 		INSERT INTO doctor_info (
-			doctor_id, username, age, sex,
+			doctor_id, username,
+			first_name, first_name_ar, last_name, last_name_ar,
+			email, phone_number,
+			age, sex,
 			hashed_password, salt, specialty_code, experience, rating_score, rating_count, created_at,
 			updated_at, medical_license, bio, bio_ar, bio_fr,
 			clinic_phone_number, show_clinic_phone,
@@ -158,12 +161,18 @@ func (s *DoctorService) RegisterDoctor(doctor models.Doctor) (*models.Doctor, er
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
 			$20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36,
-			$37, $38, $39
+			$37, $38, $39, $40, $41, $42, $43, $44, $45
 		)`
 
 	_, err = s.db.Exec(context.Background(), query,
 		doctor.DoctorID,
 		doctor.Username,
+		doctor.FirstName,
+		doctor.FirstNameAr,
+		doctor.LastName,
+		doctor.LastNameAr,
+		doctor.Email,
+		doctor.PhoneNumber,
 		doctor.Age,
 		doctor.Sex,
 		string(hashedPassword),
@@ -260,9 +269,9 @@ func (s *DoctorService) GetDoctorByID(doctorID string) (*models.Doctor, error) {
 			d.clinic_phone_number,
 			d.show_clinic_phone,
 			COALESCE(a.first_name, d.first_name),
-			COALESCE(a.first_name_ar, d.first_name_ar),
+			COALESCE(a.first_name_ar, d.first_name_ar, ''),
 			COALESCE(a.last_name, d.last_name),
-			COALESCE(a.last_name_ar, d.last_name_ar),
+			COALESCE(a.last_name_ar, d.last_name_ar, ''),
 			TO_CHAR(d.birth_date, 'YYYY-MM-DD'),
 			COALESCE(d.bio, ''),
 			COALESCE(d.bio_ar, ''),

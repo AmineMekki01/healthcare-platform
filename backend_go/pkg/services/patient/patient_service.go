@@ -135,6 +135,8 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 	query := `
 		INSERT INTO patient_info (
 			patient_id, username,
+			first_name, first_name_ar, last_name, last_name_ar,
+			email, phone_number,
 			age, sex,
 			hashed_password, salt,
 			created_at, updated_at,
@@ -150,12 +152,18 @@ func (s *PatientService) RegisterPatient(patient models.Patient) error {
 			profile_photo_url
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-			$21, $22, $23, $24, $25, $26, $27, $28, $29
+			$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35
 		)`
 
 	_, err = s.db.Exec(context.Background(), query,
 		patient.PatientID,
 		patient.Username,
+		patient.FirstName,
+		nullIfEmpty(patient.FirstNameAr),
+		patient.LastName,
+		nullIfEmpty(patient.LastNameAr),
+		patient.Email,
+		patient.PhoneNumber,
 		patient.Age,
 		patient.Sex,
 		string(hashedPassword),
@@ -200,9 +208,9 @@ func (s *PatientService) GetPatientProfile(patientID string) (*models.Patient, e
 			COALESCE(a.email, p.email),
 			COALESCE(a.phone_number, p.phone_number),
 			COALESCE(a.first_name, p.first_name),
-			COALESCE(a.first_name_ar, p.first_name_ar),
+			COALESCE(a.first_name_ar, p.first_name_ar, ''),
 			COALESCE(a.last_name, p.last_name),
-			COALESCE(a.last_name_ar, p.last_name_ar),
+			COALESCE(a.last_name_ar, p.last_name_ar, ''),
 			TO_CHAR(p.birth_date, 'YYYY-MM-DD'),
 			COALESCE(p.bio, ''), COALESCE(p.bio_ar, ''),
 			p.sex,
