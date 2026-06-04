@@ -28,10 +28,12 @@ export function ChatThread({
   chatId,
   onBack,
   showBackButton = true,
+  onToggleSidebar,
 }: {
   chatId: string;
   onBack?: () => void;
   showBackButton?: boolean;
+  onToggleSidebar?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
@@ -102,9 +104,14 @@ export function ChatThread({
 
   return (
     <View className="flex-1 bg-hc-surface">
+      {/* Header */}
       <View className="border-b border-hc-border bg-white px-5 pb-4 pt-10">
-        <View className="flex-row items-center">
-          {showBackButton ? (
+        <View className="flex-row items-center gap-3">
+          {onToggleSidebar ? (
+            <Pressable className="h-11 w-11 items-center justify-center rounded-2xl bg-hc-surface" onPress={onToggleSidebar}>
+              <FontAwesome name="bars" size={18} color="#1F2937" />
+            </Pressable>
+          ) : showBackButton ? (
             <Pressable className="h-11 w-11 items-center justify-center rounded-2xl bg-hc-surface" onPress={handleBack}>
               <FontAwesome name="arrow-left" size={18} color="#1F2937" />
             </Pressable>
@@ -112,23 +119,21 @@ export function ChatThread({
             <View className="h-11 w-11" />
           )}
 
-          <View className="ml-3 flex-row items-center flex-1">
-            {chat?.recipientImageUrl ? (
-              <Image source={{ uri: chat.recipientImageUrl }} style={{ width: 44, height: 44, borderRadius: 16 }} />
-            ) : (
-              <View className="h-11 w-11 items-center justify-center rounded-2xl bg-hc-surface">
-                <FontAwesome name="user" size={18} color="#6B7280" />
-              </View>
-            )}
+          {chat?.recipientImageUrl ? (
+            <Image source={{ uri: chat.recipientImageUrl }} style={{ width: 44, height: 44, borderRadius: 22 }} />
+          ) : (
+            <View className="h-11 w-11 items-center justify-center rounded-full bg-hc-primary/10">
+              <FontAwesome name="user" size={18} color="#312E81" />
+            </View>
+          )}
 
-            <View className="ml-3 flex-1">
-              <Text className="text-lg font-extrabold text-hc-text" numberOfLines={1}>
-                {recipientName}
-              </Text>
-              <View className="mt-1 flex-row items-center gap-2">
-                <View className={socketConnected ? 'h-2 w-2 rounded-full bg-hc-success' : 'h-2 w-2 rounded-full bg-hc-muted'} />
-                <Text className="text-sm font-semibold text-hc-muted">{socketConnected ? t('messages.status.online') : t('messages.status.offline')}</Text>
-              </View>
+          <View className="flex-1">
+            <Text className="text-lg font-extrabold text-hc-text" numberOfLines={1}>
+              {recipientName}
+            </Text>
+            <View className="mt-1 flex-row items-center gap-2">
+              <View className={socketConnected ? 'h-2 w-2 rounded-full bg-hc-success' : 'h-2 w-2 rounded-full bg-hc-muted'} />
+              <Text className="text-xs font-semibold text-hc-muted">{socketConnected ? t('messages.status.online') : t('messages.status.offline')}</Text>
             </View>
           </View>
         </View>
@@ -140,6 +145,7 @@ export function ChatThread({
         ) : null}
       </View>
 
+      {/* Messages */}
       <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16 }}>
         {loading ? <Text className="mt-2 text-center font-semibold text-hc-muted">{t('messages.loading')}</Text> : null}
 
@@ -147,43 +153,50 @@ export function ChatThread({
           const mine = String(m.senderId) === String(me);
           const content = m.content ?? '';
           const ts = formatClock(m.createdAt, i18n.language);
-          const bubbleClass = mine ? 'bg-hc-primary' : 'bg-white border border-hc-border';
+          const isImage = isLikelyImageUrl(content);
+
+          const prev = messages[idx - 1];
+          const next = messages[idx + 1];
+          const prevMine = prev ? String(prev.senderId) === String(me) : null;
+          const nextMine = next ? String(next.senderId) === String(me) : null;
+
+          const gap = prevMine === mine ? 'mt-1' : 'mt-3';
+          const cornerMine = isImage ? 'rounded-2xl' : nextMine === mine ? 'rounded-2xl rounded-br-sm' : prevMine === mine ? 'rounded-2xl rounded-tr-sm' : 'rounded-2xl';
+          const cornerTheirs = isImage ? 'rounded-2xl' : nextMine === mine ? 'rounded-2xl rounded-bl-sm' : prevMine === mine ? 'rounded-2xl rounded-tl-sm' : 'rounded-2xl';
+          const bubbleClass = mine ? `bg-hc-primary ${cornerMine}` : `bg-white border border-hc-border/60 ${cornerTheirs}`;
           const textClass = mine ? 'text-white' : 'text-hc-text';
 
           return (
-            <View key={`${m.createdAt}-${idx}`} className={mine ? 'mt-3 items-end' : 'mt-3 items-start'}>
-              <View className={`max-w-[85%] rounded-3xl px-4 py-3 ${bubbleClass}` as any}>
-                {isLikelyImageUrl(content) ? (
-                  <Image source={{ uri: String(content) }} style={{ width: 230, height: 230, borderRadius: 18 }} />
+            <View key={`${m.createdAt}-${idx}`} className={`${gap} ${mine ? 'items-end' : 'items-start'}`}>
+              <View className={`max-w-[78%] px-4 py-2.5 shadow-sm ${bubbleClass}` as any}>
+                {isImage ? (
+                  <Image source={{ uri: String(content) }} style={{ width: 200, height: 200, borderRadius: 14 }} />
                 ) : (
-                  <Text className={`text-[15px] ${textClass}` as any}>{String(content)}</Text>
+                  <Text className={`text-[15px] leading-[22px] ${textClass}` as any}>{String(content)}</Text>
                 )}
               </View>
               {ts ? (
-                <Text className={mine ? 'mt-1 text-[11px] font-semibold text-hc-muted' : 'mt-1 text-[11px] font-semibold text-hc-muted'}>
-                  {ts}
-                </Text>
+                <Text className="mt-1 text-[10px] font-semibold text-hc-muted">{ts}</Text>
               ) : null}
             </View>
           );
         })}
       </ScrollView>
 
+      {/* Input */}
       <View className="border-t border-hc-border bg-white px-4 py-3">
         {imageAsset?.uri ? (
-          <View className="mb-3 flex-row items-center justify-between rounded-2xl border border-hc-border bg-hc-surface px-3 py-2">
-            <View className="flex-row items-center gap-3">
-              <Image source={{ uri: imageAsset.uri }} style={{ width: 44, height: 44, borderRadius: 14 }} />
-              <Text className="font-semibold text-hc-text">{t('messages.imageReady')}</Text>
-            </View>
+          <View className="mb-3 flex-row items-center gap-3 rounded-2xl bg-hc-surface px-3 py-2">
+            <Image source={{ uri: imageAsset.uri }} style={{ width: 48, height: 48, borderRadius: 12 }} />
+            <Text className="flex-1 text-sm font-semibold text-hc-text" numberOfLines={1}>{t('messages.imageReady')}</Text>
             <Pressable className="h-9 w-9 items-center justify-center rounded-xl bg-white" onPress={() => setImageAsset(null)}>
               <FontAwesome name="close" size={16} color="#6B7280" />
             </Pressable>
           </View>
         ) : null}
 
-        <View className="flex-row items-end">
-          <View className="flex-1 flex-row items-end rounded-2xl border border-hc-border bg-hc-surface px-4 py-2">
+        <View className="flex-row items-end gap-2">
+          <View className="flex-1 flex-row items-end rounded-full border border-hc-border bg-hc-surface px-4 py-2">
             <TextInput
               className="flex-1 text-base text-hc-text"
               placeholder={t('messages.input.placeholder')}
@@ -192,13 +205,13 @@ export function ChatThread({
               multiline
               style={{ minHeight: 40, maxHeight: 120 }}
             />
-            <Pressable className="ml-3 h-10 w-10 items-center justify-center rounded-xl bg-white" onPress={handlePickImage} disabled={sending}>
-              <FontAwesome name="paperclip" size={18} color="#1F2937" />
+            <Pressable className="ml-2 h-10 w-10 items-center justify-center rounded-full bg-white" onPress={handlePickImage} disabled={sending}>
+              <FontAwesome name="paperclip" size={16} color="#6B7280" />
             </Pressable>
           </View>
 
           <Pressable
-            className={sending ? 'ml-3 h-12 w-12 items-center justify-center rounded-2xl bg-hc-primarySoft' : 'ml-3 h-12 w-12 items-center justify-center rounded-2xl bg-hc-primary'}
+            className={sending ? 'h-12 w-12 items-center justify-center rounded-full bg-hc-primary/50' : 'h-12 w-12 items-center justify-center rounded-full bg-hc-primary'}
             onPress={handleSend}
             disabled={sending || (!text.trim() && !imageAsset)}
           >
