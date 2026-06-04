@@ -1,25 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import FontAwesome from '@expo/vector-icons/FontAwesome';
 
 import { useAuth } from '@/shared/auth';
 import { canOverrideApiBaseUrl, getApiBaseUrl, persistApiBaseUrl } from '@/lib/config';
 import { setAppLanguage } from '@/lib/i18n';
-
-const LanguagePill = ({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) => {
-  return (
-    <Pressable className={active ? 'rounded-xl bg-hc-text px-3 py-2' : 'rounded-xl bg-hc-surface px-3 py-2'} onPress={onPress}>
-      <Text className={active ? 'font-extrabold text-white' : 'font-extrabold text-hc-text'}>{label}</Text>
-    </Pressable>
-  );
-};
-
-const accountTypeCardShadowStyle =
-  Platform.OS === 'web'
-    ? { boxShadow: '0px 8px 14px rgba(0, 0, 0, 0.06)' }
-    : { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } };
+import {
+  AuthInput,
+  AuthButton,
+  PasswordInput,
+  FormSection,
+  ErrorBanner,
+  LanguageSwitcher,
+} from '../components';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -51,133 +55,154 @@ export default function LoginScreen() {
         router.replace('/(tabs)/home' as any);
       }
     } catch (e: any) {
-      setError(e?.message || 'Login failed');
+      setError(e?.message || t('auth.loginFailed', { defaultValue: 'Login failed' }));
     } finally {
       setSubmitting(false);
     }
   };
 
   const onForgotPassword = () => {
-    Alert.alert(t('auth.forgotPassword.title', { defaultValue: 'Forgot password?' }), t('auth.forgotPassword.body', { defaultValue: 'Password reset is not available yet.' }));
+    Alert.alert(
+      t('auth.forgotPassword.title', { defaultValue: 'Forgot password?' }),
+      t('auth.forgotPassword.body', { defaultValue: 'Password reset is not available yet.' })
+    );
   };
 
+  const Wrapper = Platform.OS === 'ios' ? KeyboardAvoidingView : View;
+  const wrapperProps = Platform.OS === 'ios' ? { behavior: 'padding' as const, className: 'flex-1' } : { className: 'flex-1' };
+
   return (
-    <ScrollView className="flex-1 bg-hc-bg" contentContainerStyle={{ paddingBottom: 28 }}>
-      <View className="px-5 pt-14">
-        <Pressable className="self-start flex-row items-center gap-2 rounded-2xl bg-hc-surface px-3 py-2" onPress={() => router.replace('/')}> 
-          <FontAwesome name="arrow-left" size={14} color="#312E81" />
-          <Text className="text-xs font-extrabold text-hc-text">{t('common.backToHome', { defaultValue: 'Back to home' })}</Text>
-        </Pressable>
+    <Wrapper {...wrapperProps}>
+      <ScrollView className="flex-1 bg-hc-bg" contentContainerStyle={{ paddingBottom: 40 }}>
+        {/* Hero accent */}
+        <View className="relative overflow-hidden bg-hc-primary px-5 pb-8 pt-14">
+          <View
+            className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white opacity-10"
+          />
+          <View
+            className="absolute -bottom-6 -left-6 h-24 w-24 rounded-full bg-white opacity-10"
+          />
 
-        <View className="mt-5 flex-row items-center gap-2">
-          <View className="h-9 w-9 items-center justify-center rounded-2xl bg-hc-surface">
-            <FontAwesome name="plus-square" size={16} color="#312E81" />
-          </View>
-          <Text className="text-sm font-extrabold text-hc-text">{t('common.appName', { defaultValue: 'TBIBI' })}</Text>
-        </View>
+          <Pressable
+            className="self-start flex-row items-center gap-2 rounded-2xl bg-white/15 px-3 py-2"
+            onPress={() => router.replace('/')}
+          >
+            <FontAwesome name="arrow-left" size={14} color="#fff" />
+            <Text className="text-xs font-extrabold text-white">
+              {t('common.backToHome', { defaultValue: 'Back to home' })}
+            </Text>
+          </Pressable>
 
-        <Text className="mt-6 text-4xl font-extrabold text-hc-text">{t('auth.signIn', { defaultValue: 'Sign in' })}</Text>
-        <Text className="mt-2 text-base font-semibold text-hc-muted">
-          {t('auth.subtitle', { defaultValue: 'Welcome back! Please sign in to continue.' })}
-        </Text>
-
-        <View className="mt-5 flex-row gap-2">
-          <LanguagePill active={i18n.language === 'en'} label="EN" onPress={() => setAppLanguage('en')} />
-          <LanguagePill active={i18n.language === 'fr'} label="FR" onPress={() => setAppLanguage('fr')} />
-          <LanguagePill active={i18n.language === 'ar'} label="AR" onPress={() => setAppLanguage('ar')} />
-        </View>
-      </View>
-
-      <View className="px-5 pt-7">
-        <View
-          className="rounded-3xl bg-hc-surface p-5"
-          style={accountTypeCardShadowStyle}
-        >
-          <View>
-            <Text className="text-base font-extrabold text-hc-text">{t('auth.loginDetails', { defaultValue: 'Login Details' })}</Text>
-
-            <View className="mt-4">
-              <Text className="mb-2 text-sm font-semibold text-hc-muted">{t('auth.email', { defaultValue: 'Email' })}</Text>
-              <TextInput
-                className="rounded-2xl border border-hc-border bg-white px-4 py-3 text-base"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                value={email}
-                onChangeText={setEmail}
-                placeholder="name@example.com"
-              />
+          <View className="mt-6 items-center">
+            <View className="h-16 w-16 items-center justify-center rounded-3xl bg-white/20">
+              <FontAwesome name="stethoscope" size={32} color="#fff" />
             </View>
+            <Text className="mt-4 text-3xl font-extrabold text-white">
+              {t('auth.signIn', { defaultValue: 'Sign in' })}
+            </Text>
+            <Text className="mt-1 text-sm font-semibold text-white/80">
+              {t('auth.subtitle', { defaultValue: 'Welcome back! Please sign in to continue.' })}
+            </Text>
+          </View>
+        </View>
+
+        {/* Form */}
+        <View className="-mt-4 px-5">
+          <FormSection>
+            <AuthInput
+              label={t('auth.email', { defaultValue: 'Email' })}
+              icon="envelope"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="name@example.com"
+              returnKeyType="next"
+            />
 
             <View className="mt-4">
-              <Text className="mb-2 text-sm font-semibold text-hc-muted">{t('auth.password', { defaultValue: 'Password' })}</Text>
-              <TextInput
-                className="rounded-2xl border border-hc-border bg-white px-4 py-3 text-base"
-                secureTextEntry
+              <PasswordInput
+                label={t('auth.password', { defaultValue: 'Password' })}
                 value={password}
                 onChangeText={setPassword}
                 placeholder="••••••••"
+                returnKeyType="done"
+                onSubmitEditing={onSubmit}
               />
             </View>
 
-            {error ? <Text className="mt-4 text-sm font-semibold text-hc-error">{error}</Text> : null}
+            <View className="mt-4">
+              <ErrorBanner message={error} />
+            </View>
 
-            <Pressable
-              className={canSubmit ? 'mt-6 rounded-2xl bg-hc-primary px-4 py-4' : 'mt-6 rounded-2xl bg-hc-border px-4 py-4'}
+            <AuthButton
+              title={submitting ? t('auth.signingIn', { defaultValue: 'Signing in...' }) : t('auth.signIn', { defaultValue: 'Sign in' })}
               onPress={onSubmit}
               disabled={!canSubmit}
-            >
-              <Text className="text-center text-base font-extrabold text-white">
-                {submitting ? t('auth.signingIn', { defaultValue: 'Signing in...' }) : t('auth.signIn', { defaultValue: 'Sign in' })}
-              </Text>
-            </Pressable>
+              loading={submitting}
+            />
 
-            <Pressable className="mt-4 self-center" onPress={onForgotPassword}>
-              <Text className="text-xs font-semibold text-hc-muted underline">
-                {t('auth.forgotPassword.link', { defaultValue: 'Forgot Password?' })}
-              </Text>
-            </Pressable>
-
-            <Pressable className="mt-4 self-center" onPress={() => router.replace('/signup')}>
-              <Text className="text-xs font-semibold text-hc-muted underline">
-                {t('auth.noAccount', { defaultValue: "Don't have an account? Sign up" })}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-
-      {showApiOverride ? (
-        <View className="px-5 pt-7">
-          <Text className="mb-2 text-sm font-semibold text-hc-muted">{t('auth.apiBaseUrl', { defaultValue: 'API Base URL' })}</Text>
-          <View className="flex-row items-center gap-3">
-            <View className="flex-1">
-              <TextInput
-                className="rounded-2xl border border-hc-border bg-white px-4 py-3 text-base"
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={apiBaseUrl}
-                onChangeText={setApiBaseUrl}
-                placeholder="http://192.168.x.x:3001"
-              />
+            <View className="mt-5 flex-row items-center justify-center gap-4">
+              <Pressable onPress={onForgotPassword}>
+                <Text className="text-sm font-semibold text-hc-muted">
+                  {t('auth.forgotPassword.link', { defaultValue: 'Forgot Password?' })}
+                </Text>
+              </Pressable>
             </View>
-            <Pressable
-              className="rounded-2xl bg-hc-text px-4 py-3"
-              onPress={async () => {
-                try {
-                  await persistApiBaseUrl(apiBaseUrl);
-                  Alert.alert(t('common.saved', { defaultValue: 'Saved' }));
-                } catch {
-                  Alert.alert(t('chatbot.errorGeneric', { defaultValue: 'Something went wrong' }));
-                }
-              }}
-            >
-              <Text className="font-extrabold text-white">{t('common.save', { defaultValue: 'Save' })}</Text>
-            </Pressable>
-          </View>
-          <Text className="mt-3 text-xs font-semibold text-hc-muted">{t('auth.apiHint')}</Text>
+
+            <View className="mt-5 items-center">
+              <Pressable onPress={() => router.replace('/signup')}>
+                <Text className="text-sm font-semibold text-hc-primarySoft">
+                  {t('auth.noAccount', { defaultValue: "Don't have an account? Sign up" })}
+                </Text>
+              </Pressable>
+            </View>
+          </FormSection>
         </View>
-      ) : null}
-    </ScrollView>
+
+        {/* Language switcher at bottom */}
+        <View className="mt-6 items-center px-5">
+          <LanguageSwitcher
+            activeLanguage={i18n.language}
+            onChange={(lang) => setAppLanguage(lang)}
+          />
+        </View>
+
+        {showApiOverride ? (
+          <View className="mt-8 px-5">
+            <Text className="mb-2 text-sm font-semibold text-hc-muted">
+              {t('auth.apiBaseUrl', { defaultValue: 'API Base URL' })}
+            </Text>
+            <View className="flex-row items-center gap-3">
+              <View className="flex-1">
+                <TextInput
+                  className="rounded-2xl border border-hc-border bg-white px-4 py-3 text-base"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={apiBaseUrl}
+                  onChangeText={setApiBaseUrl}
+                  placeholder="http://192.168.x.x:3001"
+                />
+              </View>
+              <Pressable
+                className="rounded-2xl bg-hc-text px-4 py-3"
+                onPress={async () => {
+                  try {
+                    await persistApiBaseUrl(apiBaseUrl);
+                    Alert.alert(t('common.saved', { defaultValue: 'Saved' }));
+                  } catch {
+                    Alert.alert(t('chatbot.errorGeneric', { defaultValue: 'Something went wrong' }));
+                  }
+                }}
+              >
+                <Text className="font-extrabold text-white">{t('common.save', { defaultValue: 'Save' })}</Text>
+              </Pressable>
+            </View>
+            <Text className="mt-3 text-xs font-semibold text-hc-muted">{t('auth.apiHint')}</Text>
+          </View>
+        ) : null}
+      </ScrollView>
+    </Wrapper>
   );
 }

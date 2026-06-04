@@ -122,6 +122,8 @@ func (s *ReceptionistService) RegisterReceptionist(req models.ReceptionistRegist
 
 	query := `INSERT INTO receptionists
 		(receptionist_id, username,
+			first_name, first_name_ar, last_name, last_name_ar,
+			email, phone_number,
 			account_id,
 			sex,
 			hashed_password, salt,
@@ -137,11 +139,17 @@ func (s *ReceptionistService) RegisterReceptionist(req models.ReceptionistRegist
 			assigned_doctor_id,
 			is_active, email_verified,
 			created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37)`
 
 	_, err = tx.Exec(context.Background(), query,
 		receptionistID,
 		req.Username,
+		req.FirstName,
+		nullIfEmpty(req.FirstNameAr),
+		req.LastName,
+		nullIfEmpty(req.LastNameAr),
+		req.Email,
+		req.PhoneNumber,
 		account.AccountID,
 		req.Sex,
 		hashedPassword,
@@ -251,9 +259,9 @@ func (s *ReceptionistService) GetReceptionistProfile(receptionistID string) (*mo
 	var profilePhotoURL sql.NullString
 	query := `SELECT r.receptionist_id, r.username,
 		COALESCE(a.first_name, r.first_name),
-		COALESCE(a.first_name_ar, r.first_name_ar),
+		COALESCE(a.first_name_ar, r.first_name_ar, ''),
 		COALESCE(a.last_name, r.last_name),
-		COALESCE(a.last_name_ar, r.last_name_ar),
+		COALESCE(a.last_name_ar, r.last_name_ar, ''),
 		r.sex,
 		COALESCE(a.email, r.email),
 		COALESCE(a.phone_number, r.phone_number),
