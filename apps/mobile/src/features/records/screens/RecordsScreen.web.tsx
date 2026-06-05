@@ -373,6 +373,7 @@ export default function RecordsWebScreen() {
   const showSharedColumn = (isSharedWithMe || isSharedByMe) && (windowWidth || 0) >= 980;
   const showDocumentMetaLine = (windowWidth || 0) >= 1100;
   const isCompactTable = (windowWidth || 0) < 1280;
+  const showPatientSidebar = (windowWidth || 0) >= 1100;
   const typeColumnWidth = isCompactTable ? 96 : 112;
   const dateColumnWidth = isCompactTable ? 116 : 144;
   const sizeColumnWidth = isCompactTable ? 88 : 112;
@@ -927,47 +928,116 @@ export default function RecordsWebScreen() {
           </Pressable>
         </View>
 
-        <View className="mt-3 flex-row gap-3 self-stretch" style={{ minHeight: panelMaxHeight }}>
-          <View className="w-64 overflow-hidden rounded-2xl border border-hc-border bg-hc-bg shadow-sm">
-            <View className="border-b border-hc-border bg-hc-surface px-4 py-3">
-              <Text className="text-xs font-extrabold text-hc-muted">{t('records.title')}</Text>
+        {/* Horizontal section tabs */}
+        <View className="mt-3 flex-row gap-2">
+          <Pressable
+            className={section === 'personal' ? 'rounded-xl bg-hc-primary px-4 py-3' : 'rounded-xl bg-hc-bg px-4 py-3'}
+            onPress={() => setSection('personal')}
+          >
+            <View className="flex-row items-center gap-2">
+              <FontAwesome name="folder" size={16} color={section === 'personal' ? '#ffffff' : '#0f172a'} />
+              <Text className={section === 'personal' ? 'font-extrabold text-white' : 'font-extrabold text-hc-text'}>{t('records.myUploads')}</Text>
             </View>
+          </Pressable>
 
-            <View className="p-2">
-              <Pressable
-                className={section === 'personal' ? 'mb-2 rounded-xl bg-hc-primary px-4 py-3' : 'mb-2 rounded-xl bg-hc-bg px-4 py-3'}
-                onPress={() => setSection('personal')}
-              >
-                <View className="flex-row items-center gap-3">
-                  <FontAwesome name="folder" size={16} color={section === 'personal' ? '#ffffff' : '#0f172a'} />
-                  <Text className={section === 'personal' ? 'font-extrabold text-white' : 'font-extrabold text-hc-text'}>{t('records.myUploads')}</Text>
-                </View>
-              </Pressable>
-
-              <Pressable
-                className={section === 'shared' ? 'mb-2 rounded-xl bg-hc-primary px-4 py-3' : 'mb-2 rounded-xl bg-hc-bg px-4 py-3'}
-                onPress={() => setSection('shared')}
-              >
-                <View className="flex-row items-center gap-3">
-                  <FontAwesome name="users" size={16} color={section === 'shared' ? '#ffffff' : '#0f172a'} />
-                  <Text className={section === 'shared' ? 'font-extrabold text-white' : 'font-extrabold text-hc-text'}>{t('records.sharedTabTitle')}</Text>
-                </View>
-              </Pressable>
-
-              <Pressable
-                className={section === 'clinical' ? 'rounded-xl bg-hc-primary px-4 py-3' : 'rounded-xl bg-hc-bg px-4 py-3'}
-                onPress={() => setSection('clinical')}
-              >
-                <View className="flex-row items-center gap-3">
-                  <FontAwesome name="stethoscope" size={16} color={section === 'clinical' ? '#ffffff' : '#0f172a'} />
-                  <Text className={section === 'clinical' ? 'font-extrabold text-white' : 'font-extrabold text-hc-text'}>{t('records.clinical')}</Text>
-                </View>
-              </Pressable>
+          <Pressable
+            className={section === 'shared' ? 'rounded-xl bg-hc-primary px-4 py-3' : 'rounded-xl bg-hc-bg px-4 py-3'}
+            onPress={() => setSection('shared')}
+          >
+            <View className="flex-row items-center gap-2">
+              <FontAwesome name="users" size={16} color={section === 'shared' ? '#ffffff' : '#0f172a'} />
+              <Text className={section === 'shared' ? 'font-extrabold text-white' : 'font-extrabold text-hc-text'}>{t('records.sharedTabTitle')}</Text>
             </View>
+          </Pressable>
+
+          <Pressable
+            className={section === 'clinical' ? 'rounded-xl bg-hc-primary px-4 py-3' : 'rounded-xl bg-hc-bg px-4 py-3'}
+            onPress={() => setSection('clinical')}
+          >
+            <View className="flex-row items-center gap-2">
+              <FontAwesome name="stethoscope" size={16} color={section === 'clinical' ? '#ffffff' : '#0f172a'} />
+              <Text className={section === 'clinical' ? 'font-extrabold text-white' : 'font-extrabold text-hc-text'}>{t('records.clinical')}</Text>
+            </View>
+          </Pressable>
+        </View>
+
+        {/* Compact patient selector bar for narrow screens */}
+        {!showPatientSidebar && section === 'clinical' && (userType === 'doctor' || userType === 'receptionist') ? (
+          <View className="mb-4 mt-4 flex-row flex-wrap items-center gap-2">
+            <View className="h-px w-full bg-slate-200" />
+
+            {userType === 'doctor' ? (
+              <View className="overflow-hidden rounded-2xl bg-slate-100 p-1">
+                <View className="flex-row">
+                  <Pressable
+                    className={clinicalBrowseMode === 'me' ? 'rounded-xl bg-white px-4 py-2' : 'rounded-xl px-4 py-2'}
+                    onPress={() => setClinicalBrowseMode('me')}
+                  >
+                    <Text className={clinicalBrowseMode === 'me' ? 'text-center font-extrabold text-slate-900' : 'text-center font-bold text-slate-600'}>
+                      {t('records.me')}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    className={clinicalBrowseMode === 'patient' ? 'rounded-xl bg-white px-4 py-2' : 'rounded-xl px-4 py-2'}
+                    onPress={() => setClinicalBrowseMode('patient')}
+                  >
+                    <Text className={clinicalBrowseMode === 'patient' ? 'text-center font-extrabold text-slate-900' : 'text-center font-bold text-slate-600'}>
+                      {t('records.patient')}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {(clinicalBrowseMode === 'patient' || userType === 'receptionist') ? (
+              <>
+                <View className="flex-1 flex-row items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2" style={{ minWidth: 160 }}>
+                  <FontAwesome name="search" size={14} color="#64748b" />
+                  <TextInput
+                    className="flex-1 text-sm"
+                    placeholder={t('records.selectPatient')}
+                    value={clinicalPatientSearch}
+                    onChangeText={setClinicalPatientSearch}
+                    style={{ textAlign: isRTL ? 'right' : 'left' }}
+                  />
+                </View>
+
+                <ScrollView 
+                horizontal className="max-h-12" 
+                contentContainerStyle={{ gap: 8 }} 
+                showsHorizontalScrollIndicator={true}
+                >
+                  {clinicalEligiblePatients
+                    .filter((p) => getEligibleUserDisplayName(p).toLowerCase().includes(clinicalPatientSearch.trim().toLowerCase()))
+                    .slice(0, 20)
+                    .map((p) => {
+                      const active = clinicalBrowsePatientId === p.id;
+                      return (
+                        <Pressable
+                          key={p.id}
+                          className={active ? 'rounded-full bg-[#312E81] px-3 py-2' : 'rounded-full bg-slate-100 px-3 py-2'}
+                          onPress={() => {
+                            setClinicalBrowsePatientId(p.id);
+                            clearSelection();
+                          }}
+                        >
+                          <Text className={active ? 'text-xs font-bold text-white' : 'text-xs font-bold text-slate-900'} numberOfLines={1}>
+                            {getEligibleUserDisplayName(p)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                </ScrollView>
+              </>
+            ) : null}
+            <View className="h-px w-full bg-slate-200" />
+
           </View>
+        ) : null}
 
-          {section === 'clinical' && (userType === 'doctor' || userType === 'receptionist') ? (
-            <View className="w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <View className="mt-6 flex-row gap-3 self-stretch" style={{ minHeight: panelMaxHeight }}>
+          {showPatientSidebar && section === 'clinical' && (userType === 'doctor' || userType === 'receptionist') ? (
+            <View className="w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <View className="border-b border-slate-200 bg-slate-50 px-4 py-3">
                 <Text className="text-xs font-extrabold text-slate-500">{t('records.patients')}</Text>
               </View>
