@@ -3,6 +3,7 @@ package medicalrecords
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -300,7 +301,7 @@ func (s *ShareService) copyItemRecursively(item models.FileFolder, recipientID s
 }
 
 func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, error) {
-	sql := `
+	query := `
 	SELECT
 		f_copy.id,
 		f_copy.name,
@@ -314,17 +315,22 @@ func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, erro
 		f_copy.user_type,
 		f_copy.parent_id,
 		f_copy.path,
+		f_copy.study_id,
+		f_copy.is_study_report,
+		f_copy.category,
+		f_copy.body_part,
+		f_copy.study_date,
 		s.shared_by_id,
-		CASE 
-			WHEN s.shared_by_id IN (SELECT doctor_id::text FROM doctor_info) THEN 
+		CASE
+			WHEN s.shared_by_id IN (SELECT doctor_id::text FROM doctor_info) THEN
 				(SELECT CONCAT(first_name, ' ', last_name) FROM doctor_info WHERE doctor_id::text = s.shared_by_id)
-			WHEN s.shared_by_id IN (SELECT patient_id::text FROM patient_info) THEN 
+			WHEN s.shared_by_id IN (SELECT patient_id::text FROM patient_info) THEN
 				(SELECT CONCAT(first_name, ' ', last_name) FROM patient_info WHERE patient_id::text = s.shared_by_id)
-			WHEN s.shared_by_id IN (SELECT receptionist_id::text FROM receptionists) THEN 
+			WHEN s.shared_by_id IN (SELECT receptionist_id::text FROM receptionists) THEN
 				(SELECT CONCAT(first_name, ' ', last_name) FROM receptionists WHERE receptionist_id::text = s.shared_by_id)
 			ELSE 'Unknown User'
 		END as shared_by_name,
-		CASE 
+		CASE
 			WHEN s.shared_by_id IN (SELECT doctor_id::text FROM doctor_info) THEN 'doctor'
 			WHEN s.shared_by_id IN (SELECT patient_id::text FROM patient_info) THEN 'patient'
 			WHEN s.shared_by_id IN (SELECT receptionist_id::text FROM receptionists) THEN 'receptionist'
@@ -332,7 +338,7 @@ func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, erro
 		END as shared_by_type
 	FROM shared_items s
 	JOIN folder_file_info f_original ON s.item_id = f_original.id
-	JOIN folder_file_info f_sharer_folder ON f_sharer_folder.user_id::text = s.shared_with_id 
+	JOIN folder_file_info f_sharer_folder ON f_sharer_folder.user_id::text = s.shared_with_id
 		AND f_sharer_folder.shared_by_id::text = s.shared_by_id
 		AND f_sharer_folder.path LIKE 'records/shared-with-me/%'
 		AND f_sharer_folder.parent_id IS NULL
@@ -343,7 +349,7 @@ func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, erro
 	WHERE s.shared_with_id = $1
 	AND f_original.folder_type = 'PERSONAL';`
 
-	rows, err := s.db.Query(context.Background(), sql, userID)
+	rows, err := s.db.Query(context.Background(), query, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to retrieve shared items: %v", err)
 	}
@@ -353,6 +359,9 @@ func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, erro
 	for rows.Next() {
 		var item models.FileFolder
 		var sharedByID, sharedByName, sharedByType string
+		var studyID, category, bodyPart sql.NullString
+		var studyDate sql.NullTime
+		var isStudyReport bool
 		if err := rows.Scan(
 			&item.ID,
 			&item.Name,
@@ -366,6 +375,11 @@ func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, erro
 			&item.UserType,
 			&item.ParentID,
 			&item.Path,
+			&studyID,
+			&isStudyReport,
+			&category,
+			&bodyPart,
+			&studyDate,
 			&sharedByID,
 			&sharedByName,
 			&sharedByType,
@@ -373,6 +387,19 @@ func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, erro
 			return nil, fmt.Errorf("unable to scan row: %v", err)
 		}
 
+		if studyID.Valid {
+			item.StudyID = &studyID.String
+		}
+		item.IsStudyReport = isStudyReport
+		if category.Valid {
+			item.Category = (*models.Category)(&category.String)
+		}
+		if bodyPart.Valid {
+			item.BodyPart = &bodyPart.String
+		}
+		if studyDate.Valid {
+			item.StudyDate = &studyDate.Time
+		}
 		item.SharedByID = &sharedByID
 		item.SharedByName = sharedByName
 		item.SharedByType = sharedByType
@@ -383,40 +410,45 @@ func (s *ShareService) GetSharedWithMe(userID string) ([]models.FileFolder, erro
 }
 
 func (s *ShareService) GetSharedByMe(userID string) ([]models.FileFolder, error) {
-	sql := `SELECT 
-    f.id, 
-    f.name, 
-    f.created_at, 
-    f.updated_at, 
+	query := `SELECT
+    f.id,
+    f.name,
+    f.created_at,
+    f.updated_at,
     f.type,
 	f.folder_type,
-    f.size, 
-    f.extension, 
-    f.user_id, 
-    f.user_type, 
-    f.parent_id, 
+    f.size,
+    f.extension,
+    f.user_id,
+    f.user_type,
+    f.parent_id,
     f.path,
+    f.study_id,
+    f.is_study_report,
+    f.category,
+    f.body_part,
+    f.study_date,
     s.shared_with_id,
-    CASE 
-        WHEN s.shared_with_id IN (SELECT doctor_id::text FROM doctor_info) THEN 
+    CASE
+        WHEN s.shared_with_id IN (SELECT doctor_id::text FROM doctor_info) THEN
             (SELECT CONCAT(first_name, ' ', last_name) FROM doctor_info WHERE doctor_id::text = s.shared_with_id)
-        WHEN s.shared_with_id IN (SELECT patient_id::text FROM patient_info) THEN 
+        WHEN s.shared_with_id IN (SELECT patient_id::text FROM patient_info) THEN
             (SELECT CONCAT(first_name, ' ', last_name) FROM patient_info WHERE patient_id::text = s.shared_with_id)
-        WHEN s.shared_with_id IN (SELECT receptionist_id::text FROM receptionists) THEN 
+        WHEN s.shared_with_id IN (SELECT receptionist_id::text FROM receptionists) THEN
             (SELECT CONCAT(first_name, ' ', last_name) FROM receptionists WHERE receptionist_id::text = s.shared_with_id)
         ELSE 'Unknown User'
     END as shared_with_name,
-    CASE 
+    CASE
         WHEN s.shared_with_id IN (SELECT doctor_id::text FROM doctor_info) THEN 'doctor'
         WHEN s.shared_with_id IN (SELECT patient_id::text FROM patient_info) THEN 'patient'
         WHEN s.shared_with_id IN (SELECT receptionist_id::text FROM receptionists) THEN 'receptionist'
         ELSE 'unknown'
     END as shared_with_type
-	FROM shared_items s 
-	JOIN folder_file_info f ON s.item_id = f.id 
+	FROM shared_items s
+	JOIN folder_file_info f ON s.item_id = f.id
 	WHERE s.shared_by_id = $1`
 
-	rows, err := s.db.Query(context.Background(), sql, userID)
+	rows, err := s.db.Query(context.Background(), query, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to retrieve shared items: %v", err)
 	}
@@ -426,6 +458,9 @@ func (s *ShareService) GetSharedByMe(userID string) ([]models.FileFolder, error)
 	for rows.Next() {
 		var item models.FileFolder
 		var sharedWithID, sharedWithName, sharedWithType string
+		var studyID, category, bodyPart sql.NullString
+		var studyDate sql.NullTime
+		var isStudyReport bool
 		if err := rows.Scan(
 			&item.ID,
 			&item.Name,
@@ -439,6 +474,11 @@ func (s *ShareService) GetSharedByMe(userID string) ([]models.FileFolder, error)
 			&item.UserType,
 			&item.ParentID,
 			&item.Path,
+			&studyID,
+			&isStudyReport,
+			&category,
+			&bodyPart,
+			&studyDate,
 			&sharedWithID,
 			&sharedWithName,
 			&sharedWithType,
@@ -446,6 +486,19 @@ func (s *ShareService) GetSharedByMe(userID string) ([]models.FileFolder, error)
 			return nil, fmt.Errorf("unable to scan row: %v", err)
 		}
 
+		if studyID.Valid {
+			item.StudyID = &studyID.String
+		}
+		item.IsStudyReport = isStudyReport
+		if category.Valid {
+			item.Category = (*models.Category)(&category.String)
+		}
+		if bodyPart.Valid {
+			item.BodyPart = &bodyPart.String
+		}
+		if studyDate.Valid {
+			item.StudyDate = &studyDate.Time
+		}
 		item.SharedWithID = sharedWithID
 		item.SharedWithName = sharedWithName
 		item.SharedWithType = sharedWithType
