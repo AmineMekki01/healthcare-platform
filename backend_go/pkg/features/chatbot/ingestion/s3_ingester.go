@@ -61,6 +61,11 @@ func (i *GoIngester) IngestFromS3(ctx context.Context, s3Client *s3.Client, buck
 		mimeType = "application/octet-stream"
 	}
 
+	if !isIngestibleMimeType(mimeType) {
+		log.Printf("[chatbot-ingestion] skipping non-ingestible file type key=%s mime=%s", s3Key, mimeType)
+		return nil
+	}
+
 	extractor := document.GetExtractor(mimeType)
 	if extractor == nil {
 		return fmt.Errorf("unsupported file type: %s", mimeType)
@@ -272,6 +277,17 @@ func preview(text string, limit int) string {
 		return trimmed
 	}
 	return trimmed[:limit] + "..."
+}
+
+func isIngestibleMimeType(mimeType string) bool {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "application/pdf",
+		"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		"text/plain":
+		return true
+	default:
+		return false
+	}
 }
 
 func mimeFromExtension(extension string) string {
