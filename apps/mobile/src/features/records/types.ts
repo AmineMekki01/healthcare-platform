@@ -23,6 +23,7 @@ export type RecordItem = {
   owner_user_id?: string | null;
   study_id?: string | null;
   is_study_report?: boolean;
+  folder_name?: string | null;
 };
 
 export type DownloadUrlResponse = {

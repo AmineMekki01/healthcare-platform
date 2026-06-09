@@ -57,6 +57,7 @@ type FileFolder struct {
 	IncludedInRAG    bool       `json:"included_in_rag"`
 	StudyID          *string    `json:"study_id,omitempty"`
 	IsStudyReport    bool       `json:"is_study_report"`
+	FolderName       *string    `json:"folder_name,omitempty"`
 }
 
 func (c Category) GetDisplayName() string {
