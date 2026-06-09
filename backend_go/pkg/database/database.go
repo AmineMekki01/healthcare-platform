@@ -413,9 +413,12 @@ func createTables(conn *pgxpool.Pool) error {
 			included_in_rag BOOLEAN DEFAULT FALSE,
 			study_id uuid,
 			is_study_report BOOLEAN DEFAULT FALSE,
+			folder_name VARCHAR(255),
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 		)`,
+
+		`ALTER TABLE folder_file_info ADD COLUMN IF NOT EXISTS folder_name VARCHAR(255)`,
 
 		`CREATE INDEX IF NOT EXISTS idx_folder_file_info_patient_id ON folder_file_info(patient_id)`,
 

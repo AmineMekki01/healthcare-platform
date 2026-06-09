@@ -153,31 +153,45 @@ func (s *MedicalRecordsService) UploadFile(fileInfo *models.FileFolder, file io.
 	} else {
 		fileInfo.Path = path.Join("records", "my-records", fileInfo.UserID, fileInfo.Name)
 	}
-
 	fileInfo.Path = filepath.ToSlash(fileInfo.Path)
-
-	if err := s.uploadFileToS3(fileInfo.Path, file, fileSize, contentType); err != nil {
-		return fmt.Errorf("failed to upload file to S3: %v", err)
-	}
 
 	if fileInfo.FolderType == "" {
 		fileInfo.FolderType = models.FolderTypePersonal
 	}
-
 	if fileInfo.OwnerUserID == nil {
 		fileInfo.OwnerUserID = &fileInfo.UserID
 	}
 	if fileInfo.FolderType == models.FolderTypeClinical && fileInfo.PatientID == nil {
 		fileInfo.PatientID = &fileInfo.UserID
 	}
-
 	fileInfo.IncludedInRAG = (fileInfo.FolderType == models.FolderTypeClinical)
 
-	_, err = s.db.Exec(context.Background(),
-		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag, study_id, is_study_report) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)",
-		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG, fileInfo.StudyID, fileInfo.IsStudyReport)
+	// 1. Insert DB record first
+	tx, err := s.db.Begin(context.Background())
+	if err != nil {
+		return fmt.Errorf("could not begin transaction: %v", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	_, err = tx.Exec(context.Background(),
+		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag, study_id, is_study_report, folder_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)",
+		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG, fileInfo.StudyID, fileInfo.IsStudyReport, fileInfo.FolderName)
 	if err != nil {
 		return fmt.Errorf("failed to insert file info: %v", err)
+	}
+
+	if err := tx.Commit(context.Background()); err != nil {
+		return fmt.Errorf("could not commit transaction: %v", err)
+	}
+
+	// 2. Upload to S3; if it fails, delete the DB record to avoid partial state
+	if err := s.uploadFileToS3(fileInfo.Path, file, fileSize, contentType); err != nil {
+		_, dbErr := s.db.Exec(context.Background(),
+			"DELETE FROM folder_file_info WHERE id = $1", fileInfo.ID)
+		if dbErr != nil {
+			log.Printf("[medical-records] warning: failed to delete orphaned DB record after S3 failure id=%s dbErr=%v s3Err=%v", fileInfo.ID, dbErr, err)
+		}
+		return fmt.Errorf("failed to upload file to S3: %v", err)
 	}
 
 	performedByID := fileInfo.UserID
@@ -778,7 +792,7 @@ func (s *MedicalRecordsService) GetMedicalRecordsByCategory(userID, userType, ca
 		id, name, created_at, updated_at, type, size, extension, path,
 		folder_type, category, body_part, study_date, doctor_name,
 		owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag,
-		study_id, is_study_report
+		study_id, is_study_report, folder_name
 	FROM 
 		folder_file_info 
 	WHERE 
@@ -806,13 +820,16 @@ func (s *MedicalRecordsService) GetMedicalRecordsByCategory(userID, userType, ca
 		var folderTypeStr *string
 		var categoryStr *string
 
+		var folderNamePtr *string
 		err := rows.Scan(
 			&record.ID, &record.Name, &record.CreatedAt, &record.UpdatedAt,
 			&record.Type, &record.Size, &record.Ext, &path, &folderTypeStr, &categoryStr, &record.BodyPart, &record.StudyDate, &record.DoctorName, &record.OwnerUserID, &record.PatientID, &record.UploadedByUserID, &record.UploadedByRole, &record.IncludedInRAG,
-			&record.StudyID, &record.IsStudyReport)
+			&record.StudyID, &record.IsStudyReport, &folderNamePtr)
 		if err != nil {
 			return nil, fmt.Errorf("error scanning row: %v", err)
 		}
+
+		record.FolderName = folderNamePtr
 
 		if path != nil {
 			record.Path = *path
@@ -853,43 +870,67 @@ func (s *MedicalRecordsService) ShareDocumentToPatient(fileInfo *models.FileFold
 			return fmt.Errorf("invalid folder name")
 		}
 	}
+	if strings.TrimSpace(folderName) != "" {
+		fn := strings.TrimSpace(folderName)
+		fileInfo.FolderName = &fn
+	}
 
 	fileInfo.Path = path.Join("records", "medical-records", fileInfo.UserID, safeFolderName, fileInfo.Name)
 	fileInfo.Path = filepath.ToSlash(fileInfo.Path)
 
-	if err := s.uploadFileToS3(fileInfo.Path, file, fileSize, contentType); err != nil {
-		return fmt.Errorf("failed to upload file to S3: %v", err)
-	}
-
 	if fileInfo.FolderType == "" {
 		fileInfo.FolderType = models.FolderTypePersonal
 	}
-
 	if fileInfo.OwnerUserID == nil {
 		fileInfo.OwnerUserID = &fileInfo.UserID
 	}
 	if fileInfo.FolderType == models.FolderTypeClinical && fileInfo.PatientID == nil {
 		fileInfo.PatientID = &fileInfo.UserID
 	}
-
 	fileInfo.IncludedInRAG = (fileInfo.FolderType == models.FolderTypeClinical)
 
-	_, err = s.db.Exec(context.Background(),
-		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag, study_id, is_study_report) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)",
-		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG, fileInfo.StudyID, fileInfo.IsStudyReport)
+	// 1. Insert DB records first (within a transaction)
+	tx, err := s.db.Begin(context.Background())
+	if err != nil {
+		return fmt.Errorf("could not begin transaction: %v", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	_, err = tx.Exec(context.Background(),
+		"INSERT INTO folder_file_info (id, name, created_at, updated_at, type, size, extension, user_id, user_type, parent_id, path, folder_type, category, body_part, study_date, doctor_name, owner_user_id, patient_id, uploaded_by_user_id, uploaded_by_role, included_in_rag, study_id, is_study_report, folder_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)",
+		fileInfo.ID, fileInfo.Name, fileInfo.CreatedAt, fileInfo.UpdatedAt, fileInfo.Type, fileInfo.Size, fileInfo.Ext, fileInfo.UserID, fileInfo.UserType, fileInfo.ParentID, fileInfo.Path, fileInfo.FolderType, fileInfo.Category, fileInfo.BodyPart, fileInfo.StudyDate, fileInfo.DoctorName, fileInfo.OwnerUserID, fileInfo.PatientID, fileInfo.UploadedByUserID, fileInfo.UploadedByRole, fileInfo.IncludedInRAG, fileInfo.StudyID, fileInfo.IsStudyReport, fileInfo.FolderName)
 	if err != nil {
 		return fmt.Errorf("failed to insert file info: %v", err)
 	}
 
-	_, err = s.db.Exec(context.Background(),
-		`INSERT INTO shared_items (shared_by_id, shared_with_id, shared_at, item_id) 
+	_, err = tx.Exec(context.Background(),
+		`INSERT INTO shared_items (shared_by_id, shared_with_id, shared_at, item_id)
 		 VALUES ($1, $2, $3, $4)`,
 		fileInfo.UploadedByUserID, fileInfo.PatientID, time.Now(), fileInfo.ID)
 	if err != nil {
 		return fmt.Errorf("could not insert shared item: %v", err)
 	}
 
-	// Trigger async ingestion to Qdrant if this is a clinical record
+	if err := tx.Commit(context.Background()); err != nil {
+		return fmt.Errorf("could not commit transaction: %v", err)
+	}
+
+	// 2. Upload to S3; if it fails, delete DB records to avoid partial state
+	if err := s.uploadFileToS3(fileInfo.Path, file, fileSize, contentType); err != nil {
+		_, dbErr := s.db.Exec(context.Background(),
+			"DELETE FROM shared_items WHERE item_id = $1", fileInfo.ID)
+		if dbErr != nil {
+			log.Printf("[medical-records] warning: failed to delete orphaned shared_items after S3 failure id=%s dbErr=%v s3Err=%v", fileInfo.ID, dbErr, err)
+		}
+		_, dbErr = s.db.Exec(context.Background(),
+			"DELETE FROM folder_file_info WHERE id = $1", fileInfo.ID)
+		if dbErr != nil {
+			log.Printf("[medical-records] warning: failed to delete orphaned folder_file_info after S3 failure id=%s dbErr=%v s3Err=%v", fileInfo.ID, dbErr, err)
+		}
+		return fmt.Errorf("failed to upload file to S3: %v", err)
+	}
+
+	// 3. Trigger async ingestion only after both DB and S3 succeed
 	if fileInfo.IncludedInRAG && fileInfo.PatientID != nil && fileInfo.UploadedByUserID != nil {
 		doctorID := *fileInfo.UploadedByUserID
 		patientID := *fileInfo.PatientID

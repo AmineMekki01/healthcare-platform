@@ -346,11 +346,16 @@ export default function RecordsWebScreen() {
 
   const computedClinicalFolderName = useMemo(() => {
     const d = (clinicalStudyDate || '').trim() || new Date().toISOString().split('T')[0];
-    const catRaw = (clinicalUploadCategory || 'clinical');
-    const cat = catRaw.replace(/[^a-zA-Z0-9_-]+/g, '_');
-    const bp = clinicalUploadRequiresBodyPart && clinicalBodyPart ? `_${clinicalBodyPart}` : '';
-    return `clinical_${d}_${cat}${bp}`;
-  }, [clinicalBodyPart, clinicalStudyDate, clinicalUploadCategory, clinicalUploadRequiresBodyPart]);
+    const catLabel = clinicalUploadCategory
+      ? t(`records.clinicalCategories.${clinicalUploadCategory}`, { defaultValue: clinicalUploadCategory })
+      : t('records.clinical');
+    const bpLabel = clinicalUploadRequiresBodyPart && clinicalBodyPart
+      ? t(`records.bodyParts.${clinicalBodyPart.toLowerCase()}`, { defaultValue: clinicalBodyPart })
+      : '';
+    const parts = [catLabel, bpLabel].filter(Boolean);
+    if (parts.length === 0) parts.push(t('records.clinical'));
+    return `${parts.join(' · ')} (${d})`;
+  }, [clinicalBodyPart, clinicalStudyDate, clinicalUploadCategory, clinicalUploadRequiresBodyPart, t]);
 
   const clinicalBrowsePatientLabel = useMemo(() => {
     if (userType === 'doctor' && clinicalBrowseMode === 'me') return t('records.me');
@@ -1409,7 +1414,9 @@ export default function RecordsWebScreen() {
                                   }
                                   const bodyPart = firstItem.body_part || '';
                                   const bodyPartTranslated = bodyPart ? t(`records.bodyParts.${bodyPart.toLowerCase()}` as any, { defaultValue: bodyPart }) : '';
-                                  const studyName = bodyPart ? `${bodyPartTranslated} ${t('records.studySuffix', { defaultValue: 'Study' })}` : t('records.imagingStudy', { defaultValue: 'Imaging Study' });
+                                  const categoryLabel = firstItem.category ? t(`records.clinicalCategories.${firstItem.category}` as any, { defaultValue: firstItem.category }) : '';
+                                  const fallbackStudyName = [categoryLabel, bodyPartTranslated].filter(Boolean).join(' · ') || t('records.imagingStudy', { defaultValue: 'Imaging Study' });
+                                  const studyName = firstItem.folder_name || fallbackStudyName;
                                   const totalSize = studyItems.reduce((sum, x) => sum + (x.size || 0), 0);
 
                                   rows.push(
