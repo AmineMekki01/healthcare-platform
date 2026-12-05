@@ -122,3 +122,6 @@ SECURITY_AND_COMPLIANCE_PLAN.md
 *.log
 *.db
 future_features.md
+# Go build output
+backend_go/healthcare_backend
+*.exe
